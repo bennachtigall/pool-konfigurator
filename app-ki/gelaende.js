@@ -134,6 +134,9 @@ const poolUniforms = () => ({
   uKams: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uKamAnzahl: { value: 0 }, uKamHoehe: { value: 1.6 },
   // welches Foto gezeigt wird: A, beim Überblenden zusätzlich B mit Anteil uMisch (0 = nur A, 1 = nur B)
   uZeigeA: { value: 0 }, uZeigeB: { value: 0 }, uMisch: { value: 0 },
+  uBoden: { value: 0 }, // 1 = Rasen/Wege überall auf die Bodenebene legen (nur freies Umschauen)
+  // freies Umschauen: zweites Foto (uFuell, −1 = keins) füllt nur, was AUSSERHALB des Bildes von Foto A liegt
+  uFuell: { value: -1 }, uKamVP: { value: [0, 1, 2, 3].map(() => new THREE.Matrix4()) }, uFrei: { value: 0 },
 });
 /** Uniforms eines Fotos: gemeinsame Werte (Pool, Kameras, Auswahl) plus eigene Nummer und Schicht. */
 export const fotoUniforms = (gemeinsam, nr, schicht = {}) => ({ ...gemeinsam, uIch: { value: nr }, uVorhang: { value: schicht.vorhang ? 1 : 0 } });
@@ -153,19 +156,27 @@ function poolShader(mat, uniforms) {
     const kopf = `
       uniform mat4 uPoolInv; uniform vec2 uHalb; uniform float uRadius; uniform float uRand; uniform float uAktiv;
       uniform vec4 uKams[4]; uniform int uKamAnzahl; uniform float uKamHoehe; uniform int uIch;
-      uniform int uZeigeA; uniform int uZeigeB; uniform float uMisch; uniform float uVorhang;
+      uniform int uZeigeA; uniform int uZeigeB; uniform float uMisch; uniform float uVorhang; uniform float uBoden;
+      uniform int uFuell; uniform mat4 uKamVP[4]; uniform float uFrei;
+      varying vec3 vWelt0;
+      // Liegt w im Bild von Foto j? (Sichtkegel der Fotokamera)
+      bool imBild(int j, vec3 w) { vec4 c = uKamVP[j] * vec4(w, 1.0); return c.w > 0.0 && abs(c.x) < c.w * 0.995 && abs(c.y) < c.w * 0.995; }
       varying vec3 vWelt;
       vec3 fotoKamera() { return vec3(uKams[uIch].x, uKamHoehe, uKams[uIch].y); }
       float rausch(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
       float poolSdf(vec3 w) { vec2 q = (uPoolInv * vec4(w, 1.0)).xz; vec2 d = abs(q) - (uHalb - uRadius); return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - uRadius; }`;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + kopf)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        if (uAktiv > 0.5) { // Boden rund um den Pool einebnen – entlang des Sehstrahls der Fotokamera
-          vec3 w0 = (modelMatrix * vec4(transformed, 1.0)).xyz;
-          float f = 1.0 - smoothstep(0.0, uRand, poolSdf(w0));
-          if (f > 0.0 && abs(w0.y) < 0.25) {
-            vec3 c = fotoKamera(); vec3 wb = c + (w0 - c) * (c.y / max(c.y - w0.y, 0.001));
-            transformed += transpose(mat3(modelMatrix)) * ((wb - w0) * f);
+        { // Boden exakt auf die Bodenebene legen – entlang des Sehstrahls der Fotokamera, so bleibt die Fotoansicht
+          // fast Bildpunkt für Bildpunkt gleich. Rund um den Pool immer (bis 25 cm); im freien Umschauen zusätzlich überall
+          // Rasen und Wege bis ca. 15 cm Höhenfehler (weicher Übergang bis 30 cm, Hecken und Büsche bleiben stehen).
+          vec3 w0 = (modelMatrix * vec4(transformed, 1.0)).xyz; vWelt0 = w0;
+          float f = (1.0 - smoothstep(0.15, 0.3, abs(w0.y))) * uBoden;
+          if (uAktiv > 0.5) f = max(f, (1.0 - smoothstep(0.0, uRand, poolSdf(w0))) * step(abs(w0.y), 0.25));
+          vec3 c = fotoKamera();
+          if (f > 0.0 && c.y - w0.y > 0.05) {
+            vec3 wb = c + (w0 - c) * (c.y / (c.y - w0.y));
+            if (distance(wb.xz, c.xz) < 45.0) transformed += transpose(mat3(modelMatrix)) * ((wb - w0) * f);
           }
         }`)
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWelt = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -173,15 +184,23 @@ function poolShader(mat, uniforms) {
       .replace('void main() {', `void main() {
         if (uAktiv > 0.5 && poolSdf(vWelt) < 0.0 && vWelt.y < 0.6) discard; // Loch für das Becken
         if (uKamAnzahl > 1) { // nur das gewählte Foto (beim Wechsel: zwei, gerastert überblendet)
-          if (uIch != uZeigeA && uIch != uZeigeB) discard;
-          if (uZeigeA != uZeigeB && ((uIch == uZeigeB) != (rausch(gl_FragCoord.xy) < uMisch))) discard;
+          bool fuell = uFuell >= 0 && uIch == uFuell && uIch != uZeigeA && uIch != uZeigeB;
+          if (fuell) { if (imBild(uZeigeA, vWelt0)) discard; } // füllt nur, wo Foto A nichts zeigt – nie darüber
+          else {
+            if (uIch != uZeigeA && uIch != uZeigeB) discard;
+            if (uZeigeA != uZeigeB && ((uIch == uZeigeB) != (rausch(gl_FragCoord.xy) < uMisch))) discard;
+          }
         }
+        #ifdef USE_MAP
+          // freies Umschauen: den über den Bildrand hinaus verlängerten Saum (verschmierte Randfarben) weglassen
+          if (uFrei > 0.5 && (vMapUv.x < 0.0 || vMapUv.x > 1.0 || vMapUv.y < 0.0 || vMapUv.y > 1.0)) discard;
+        #endif
         if (uVorhang > 0.5) { // Vorhang: nur nahe der Fotoposition (bis ca. 4°, ab 8° Abweichung ganz weg)
           float k = dot(normalize(vWelt - fotoKamera()), normalize(vWelt - cameraPosition));
           if (rausch(gl_FragCoord.xy + 31.0) > smoothstep(0.99027, 0.99756, k)) discard;
         }`);
   };
-  mat.customProgramCacheKey = () => 'ki-gelaende-8';
+  mat.customProgramCacheKey = () => 'ki-gelaende-10';
 }
 
 /**
@@ -240,6 +259,36 @@ export function hintergrundMaske(img, t) {
     maske[y * w + x] = t.daten[j] - hg.daten[j] < schwelle ? 0 : 1;
   }
   return { bild: c, maske, hg };
+}
+
+/**
+ * Tiefe der Hintergrundebene aus dem von der KI ergänzten Bild: Das Tiefenmodell wird ein zweites Mal auf das
+ * ergänzte Bild angewendet und auf die Werte des Originals eingepasst (Ausgleichsgerade auf allen nicht verdeckten
+ * Stellen). Dort, wo Vordergrund stand, bekommt der Hintergrund so eine echte Form statt einer gestreckten Fläche.
+ * Er liegt nie vor dem Original (sonst würde er Büsche überdecken).
+ */
+export function hintergrundAusFuellung(t, tFuell, maske, mw, mh) {
+  const bei = (q, u, v) => abtasten(q, u, v);
+  let sx = 0, sy = 0, sxx = 0, sxy = 0, n = 0;
+  for (let y = 2; y < mh - 2; y += 2) for (let x = 2; x < mw - 2; x += 2) {
+    if (maske[y * mw + x]) continue;
+    const u = x / (mw - 1), v = y / (mh - 1), a = bei(tFuell, u, v), b = bei(t, u, v);
+    sx += a; sy += b; sxx += a * a; sxy += a * b; n++;
+  }
+  const k = n > 50 ? (n * sxy - sx * sy) / Math.max(1e-9, n * sxx - sx * sx) : 1, d0 = n > 50 ? (sy - k * sx) / n : 0;
+  const aus = new Float32Array(t.breite * t.hoehe);
+  for (let y = 0; y < t.hoehe; y++) for (let x = 0; x < t.breite; x++) {
+    const u = x / (t.breite - 1), v = y / (t.hoehe - 1), i = y * t.breite + x;
+    const m = maske[Math.min(mh - 1, Math.round(v * (mh - 1))) * mw + Math.min(mw - 1, Math.round(u * (mw - 1)))];
+    aus[i] = m ? Math.min(t.daten[i], k * bei(tFuell, u, v) + d0) : t.daten[i];
+  }
+  // Übergänge zwischen Original und ergänzter Tiefe glätten (sonst Stufen an der Maskenkante)
+  const glatt = new Float32Array(aus.length), r = 2;
+  for (let y = 0; y < t.hoehe; y++) for (let x = 0; x < t.breite; x++) {
+    let s = 0, z = 0; for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < t.breite && yy < t.hoehe) { s += aus[yy * t.breite + xx]; z++; } }
+    glatt[y * t.breite + x] = Math.min(t.daten[y * t.breite + x], s / z);
+  }
+  return { ...t, daten: glatt, einpassung: { k, d0, n } };
 }
 
 function fotoAuffuellen(img, t) {
@@ -333,7 +382,7 @@ export function gelaendeBauen(img, t, k, p, schattenStaerke, aufloesung = 300, o
 
   // Hintergrundebene: Vordergrund weggenommen, Foto dort aufgefüllt, etwas weiter hinten
   if (opts.hintergrund !== false) {
-    const hg = hintergrundTiefe(t, hgRadius(t));
+    const hg = opts.hgTiefe ?? hintergrundTiefe(t, hgRadius(t)); // Tiefe des KI-ergänzten Bildes, sonst geschätzt
     // Textur: von der KI ergänztes Bild (opts.fuellBild, wenn schon berechnet), sonst einfach von außen nach innen verwischt
     const hgTex = new THREE.CanvasTexture(opts.fuellBild ?? fotoAuffuellen(img, t)); hgTex.colorSpace = THREE.SRGBColorSpace; texturen.push(hgTex);
     const hgMat = new THREE.MeshBasicMaterial({ map: hgTex, toneMapped: false, side: THREE.DoubleSide });

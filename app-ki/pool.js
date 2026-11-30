@@ -2,7 +2,7 @@
 // Koordinaten: x = Länge, z = Breite, y = Höhe. Beckenkante liegt bei y = 0, der Boden bei y = -Tiefe.
 // Alle Maße in Metern. Maße, Farben und Treppen-Richtwerte kommen aus der JSON-Datei.
 import * as THREE from 'three';
-import { wasserNormal, wasserWellen, kaustikTextur } from './materialien.js';
+import { wasserNormal, wasserWellen, kaustikTextur, rauTextur } from './materialien.js';
 import { Water } from './lib/Water2.js';
 
 export const WASSERSTAND = -0.10; // Vorgabe: Wasserspiegel unter der Beckenkante (m); je nach Skimmer überschrieben (cfg.wasserstand)
@@ -265,6 +265,7 @@ export function buildPool(cfg) {
   const wasserFarbe = new THREE.Color(cfg.wasserHex ?? 0x2e9fd8);
   // Unter Wasser: Wand, Boden und Treppen werden mit der Tiefe gleichmäßig in Wasserfarbe getönt
   if (cfg.realistisch) unterWasserToenung(wand, wasserFarbe, WS);
+  if (cfg.realistisch) eckenVerdeckung(wand, m, group, boden); // weiche Schatten in Ecken und Kanten
   const wasserGeo = new THREE.ShapeGeometry(flaecheGeo(umrissPunkte(m, -0.01)));
   let wasser;
   if (cfg.spiegelWasser) {
@@ -304,7 +305,7 @@ export function buildPool(cfg) {
   if (cfg.mitRand) {
     const rand = new THREE.Mesh(
       new THREE.ExtrudeGeometry(flaecheGeo(umrissPunkte(m, 0.12), [outline]), { depth: 0.04, bevelEnabled: false }).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: 0xe8e6e0, roughness: 0.8 })
+      new THREE.MeshStandardMaterial({ color: 0xe8e6e0, roughness: 0.85, bumpMap: rauTextur(1), bumpScale: 0.5 }) // feine Steinstruktur
     );
     rand.position.y = -0.01; rand.receiveShadow = true;
     group.add(rand);
@@ -422,6 +423,41 @@ function baueEinstieg(group, { m, einstieg, seite, r, wand, edelstahl, ws }) {
     else { const [za, zb] = zEcke(w); block(x0, x0 + i * d, za, zb, -h * i); }
   }
   if (mitBank) sitzbank(w);
+}
+
+/**
+ * Weiche Verdeckung (wie Umgebungsverdeckung) im Becken: Wo zwei Flächen aufeinandertreffen – Boden und Wand, zwei
+ * Wände in der Ecke –, kommt weniger Licht hin; dort wird es sanft dunkler. Wird aus der Lage im Becken berechnet
+ * (zweitkleinster Abstand zu Boden und Wänden), kostet also kaum Rechenzeit. Wirkt auch auf Treppen und Bänke.
+ */
+function eckenVerdeckung(mat, m, group, traeger) {
+  const inv = { value: new THREE.Matrix4() };
+  traeger.onBeforeRender = () => { inv.value.copy(group.matrixWorld).invert(); }; // Lage des Beckens in der Welt
+  const r = m.form === 'rund' ? m.L / 2 : m.form === 'oval' ? m.B / 2 : 0;
+  const alt = mat.onBeforeCompile.bind(mat), altSchluessel = mat.customProgramCacheKey.bind(mat);
+  mat.onBeforeCompile = (sh, renderer) => {
+    alt(sh, renderer);
+    Object.assign(sh.uniforms, { uEckInv: inv, uEckHalb: { value: new THREE.Vector2(m.L / 2, m.B / 2) }, uEckR: { value: r }, uEckT: { value: m.T } });
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vEckWelt;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvEckWelt = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vEckWelt; uniform mat4 uEckInv; uniform vec2 uEckHalb; uniform float uEckR; uniform float uEckT;')
+      .replace('#include <opaque_fragment>', `{
+          vec3 q = (uEckInv * vec4(vEckWelt, 1.0)).xyz;
+          float dy = max(q.y + uEckT, 0.0), s2;
+          if (uEckR > 0.0) { // rund/oval: Abstand zur Wand über abgerundetes Rechteck
+            vec2 d = abs(q.xz) - (uEckHalb - uEckR); float dw = max(-(length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - uEckR), 0.0);
+            s2 = max(dy, dw);
+          } else {
+            float dx = max(uEckHalb.x - abs(q.x), 0.0), dz = max(uEckHalb.y - abs(q.z), 0.0);
+            float a = min(dy, min(dx, dz)), b = max(dy, max(dx, dz)); s2 = dy + dx + dz - a - b; // zweitkleinster Abstand
+          }
+          outgoingLight *= 1.0 - 0.32 * exp(-s2 / 0.22);
+        }
+        #include <opaque_fragment>`);
+  };
+  mat.customProgramCacheKey = () => altSchluessel() + '|ecken1';
 }
 
 /**

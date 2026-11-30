@@ -38,7 +38,7 @@ function eingabeGroesse(w, h) {
 export async function tiefeSchaetzen(img, fortschritt) {
   const s = await sitzungHolen(fortschritt);
   fortschritt?.('Tiefe wird berechnet …');
-  const [w, h] = eingabeGroesse(img.naturalWidth, img.naturalHeight);
+  const [w, h] = eingabeGroesse(img.naturalWidth ?? img.width, img.naturalHeight ?? img.height); // Foto oder Canvas
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const g = c.getContext('2d', { willReadFrequently: true });
   g.imageSmoothingQuality = 'high';

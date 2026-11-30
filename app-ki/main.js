@@ -14,7 +14,7 @@ import { GTAOPass } from './lib/postprocessing/GTAOPass.js';
 import { SMAAPass } from './lib/postprocessing/SMAAPass.js';
 import { OutputPass } from './lib/postprocessing/OutputPass.js';
 import { tiefeSchaetzen } from './tiefe.js';
-import { KI_STANDARD, kalibrieren, gelaendeBauen, poolAussparung, bodenAbstand, tiefeVerfeinern, hintergrundMaske } from './gelaende.js';
+import { KI_STANDARD, kalibrieren, gelaendeBauen, poolAussparung, bodenAbstand, tiefeVerfeinern, hintergrundMaske, hintergrundAusFuellung } from './gelaende.js';
 import { lamaFuellen } from './fuellen.js';
 import { exifLesen, bildwinkelAusF35, gpsZuMeter, istHeic } from './exif.js';
 import { fotosVerknuepfen } from './verknuepfen.js';
@@ -178,7 +178,7 @@ function kiGelaende(m, off) {
     ki.uniforms = null;
     ki.gelaende = ki.bilder.map((b, nr) => { // b.fuellBild: von der KI ergänzter Hintergrund (sobald berechnet)
       const g = gelaendeBauen(b.bild, b.tiefe, b.kalib, kiParam(b), p.schatten, qualitaet === 'niedrig' ? 180 : qualitaet === 'ultra' ? 460 : 320,
-        { nr, uniforms: ki.uniforms ?? undefined, hintergrund: qualitaet !== 'niedrig', fuellBild: b.fuellBild });
+        { nr, uniforms: ki.uniforms ?? undefined, hintergrund: qualitaet !== 'niedrig', fuellBild: b.fuellBild, hgTiefe: b.hgTiefe });
       ki.uniforms = g.uniforms; scene.add(g.gruppe); return g;
     });
     ki.schluessel = s;
@@ -199,6 +199,7 @@ function kiLageAnwenden() {
   ki.bilder.forEach((b, i) => {
     const y = THREE.MathUtils.degToRad(b.yaw);
     u.uKams.value[i].set(b.pos.x, b.pos.z, Math.sin(y), -Math.cos(y));
+    const k = kiFotoKamera(i); if (k) u.uKamVP.value[i].multiplyMatrices(k.projectionMatrix, k.matrixWorldInverse);
   });
   kiZeigeAnwenden();
 }
@@ -212,10 +213,78 @@ function kiZeigeAnwenden() {
   const n = Math.max(1, ki.bilder.length), a = Math.min(z.a, n - 1), b = Math.min(z.b, n - 1);
   u.uZeigeA.value = a; u.uZeigeB.value = b; u.uMisch.value = a === b ? 0 : z.m;
 }
-function kiZeige(a, b = a, m = 0) { ki.zeige = { a, b, m }; kiZeigeAnwenden(); }
+function kiZeige(a, b = a, m = 0) { ki.zeige = { a, b, m }; kiZeigeAnwenden(); kiAngleichWerte(); }
+
+/**
+ * Bildangleichung (nur KI-Garten): Pool, Umrandung, Überdachung usw. bekommen die Bildsprache des gezeigten Fotos –
+ * Farbe des Lichts (Weißabgleich), angehobene Schwarzwerte (Dunst, Handy-Bildstil) und Farbsättigung. So wirkt das
+ * 3D-Modell wie mitfotografiert statt eingeklebt. Die Fotos selbst bleiben unverändert.
+ */
+const KI_ANGLEICH = { uAnGain: { value: new THREE.Vector3(1, 1, 1) }, uAnLift: { value: 0 }, uAnSat: { value: 1 }, uAnStaerke: { value: 0 } };
+function fotoBildstil(img) {
+  const W = 128, H = Math.max(8, Math.round((W * img.naturalHeight) / img.naturalWidth));
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, W, H);
+  const d = g.getImageData(0, 0, W, H).data, lin = (v) => (v / 255) ** 2.2, luma = [], hell = [];
+  let sat = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i], gg = d[i + 1], b = d[i + 2], l = 0.2126 * r + 0.7152 * gg + 0.0722 * b, mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
+    luma.push(l); sat += mx > 0 ? (mx - mn) / mx : 0;
+    if (mx < 250 && mx - mn < 0.35 * mx) hell.push([l, r, gg, b]); // fast neutrale, nicht übersteuerte Stellen
+  }
+  luma.sort((a, b) => a - b); hell.sort((a, b) => b[0] - a[0]);
+  // Lichtfarbe: Mittel der hellsten fast neutralen Stellen (Wände, Wolken, Platten), höchstens ±12 %
+  const top = hell.slice(0, Math.max(10, Math.round(hell.length * 0.05)));
+  const m = [1, 2, 3].map((k) => top.reduce((s, q) => s + lin(q[k]), 0) / Math.max(1, top.length));
+  const ml = 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2] || 1;
+  const gain = m.map((v) => THREE.MathUtils.clamp(v / ml, 0.88, 1.12));
+  return { gain, lift: THREE.MathUtils.clamp(lin(luma[Math.round(luma.length * 0.01)]) * 0.7, 0, 0.04), sat: THREE.MathUtils.clamp((sat / (d.length / 4)) / 0.32, 0.85, 1.12) };
+}
+function kiAngleichWerte() {
+  const u = KI_ANGLEICH, z = ki.zeige, aktiv = zustand.umgebung === 'ki' && ki.bilder.length;
+  u.uAnStaerke.value = aktiv ? 1 : 0; if (!aktiv) return;
+  const stil = (i) => { const b = ki.bilder[i]; return b ? (b.stil ?? (b.stil = fotoBildstil(b.bild))) : null; };
+  const a = stil(z?.a ?? kiFotoIndex), b = stil(z?.b ?? kiFotoIndex) ?? a, t = z && z.a !== z.b ? z.m : 0; if (!a) return;
+  u.uAnGain.value.set(...a.gain.map((v, k) => THREE.MathUtils.lerp(v, b.gain[k], t)));
+  u.uAnLift.value = THREE.MathUtils.lerp(a.lift, b.lift, t); u.uAnSat.value = THREE.MathUtils.lerp(a.sat, b.sat, t);
+}
+/** Hängt die Angleichung an alle Materialien des 3D-Modells (einmal je Material; Wasser hat einen eigenen Shader). */
+function kiAngleichAnwenden() {
+  kiAngleichWerte();
+  welt.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    for (const mt of [].concat(o.material)) {
+      if (mt.isShaderMaterial || mt.userData.angleich) continue;
+      const alt = mt.onBeforeCompile.bind(mt), altSchluessel = mt.customProgramCacheKey.bind(mt);
+      mt.onBeforeCompile = (sh, r) => {
+        alt(sh, r); Object.assign(sh.uniforms, KI_ANGLEICH);
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', '#include <common>\nuniform vec3 uAnGain; uniform float uAnLift; uniform float uAnSat; uniform float uAnStaerke;')
+          .replace('#include <opaque_fragment>', `{ vec3 c = outgoingLight * uAnGain; float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            c = mix(vec3(l), c, uAnSat); c = c * (1.0 - uAnLift) + uAnLift; outgoingLight = mix(outgoingLight, c, uAnStaerke); }
+            #include <opaque_fragment>`);
+      };
+      mt.customProgramCacheKey = () => altSchluessel() + '|angleich1';
+      mt.userData.angleich = true; mt.needsUpdate = true;
+    }
+  });
+}
+/** Kamera eines Fotos (Standort, Blickrichtung, Bildwinkel, Kippung) – für die Auswahl im freien Umschauen. */
+const kiKameras = [];
+function kiFotoKamera(i) {
+  const b = ki.bilder[i]; if (!b?.kalib) return null;
+  const z = kiAnsichtZiel(i), k = kiKameras[i] ?? (kiKameras[i] = new THREE.PerspectiveCamera());
+  k.fov = z.fov; k.aspect = b.bild.naturalWidth / b.bild.naturalHeight; k.near = 0.1; k.far = 500;
+  k.position.copy(z.pos); k.lookAt(z.ziel); k.rotateZ(-(b.kalib.roll ?? 0)); k.updateMatrixWorld(); k.updateProjectionMatrix();
+  return k;
+}
 /** Freies Umschauen: das Foto wählen, dessen Standort und Blickrichtung am besten zur Kamera passen; weich wechseln. */
 let kiWechsel = null;
 function kiFreiAuswahl(jetzt) {
+  const frei = zustand.umgebung === 'ki' && zustand.ki.freiUmschauen && ki.bilder.length > 1;
+  if (ki.uniforms) { // Präsentation: Fotoansicht bildgenau; freies Umschauen: Boden glätten, Lücken mit 2. Foto füllen
+    ki.uniforms.uFrei.value = frei ? 1 : 0; ki.uniforms.uBoden.value = frei ? 1 : 0; if (!frei) ki.uniforms.uFuell.value = -1;
+  }
   if (zustand.umgebung !== 'ki' || !zustand.ki.freiUmschauen || kiFahrt || ki.bilder.length < 2 || !ki.uniforms) return false;
   if (kiWechsel) {
     const t = Math.min(1, (jetzt - kiWechsel.start) / 350);
@@ -223,13 +292,31 @@ function kiFreiAuswahl(jetzt) {
     if (t >= 1) { kiZeige(kiWechsel.nach); kiFotoIndex = kiWechsel.nach; kiWechsel = null; kiVorschauLeiste(); }
     return true;
   }
+  // Wie viel des aktuellen Bildes zeigt jedes Foto? Strahlen durch ein Raster des Bildes werden mit dem Boden (bzw.
+  // in 30 m Entfernung) geschnitten und in jedes Foto projiziert. Dazu zählt, wie ähnlich die Blickrichtung ist.
   const blick = new THREE.Vector3(); camera.getWorldDirection(blick);
-  let best = kiFotoIndex, bs = -Infinity;
-  ki.bilder.forEach((b, i) => {
-    const y = THREE.MathUtils.degToRad(b.yaw);
-    const s = blick.x * Math.sin(y) - blick.z * Math.cos(y) - 0.06 * Math.hypot(camera.position.x - b.pos.x, camera.position.z - b.pos.z);
-    if (s > bs + (i === kiFotoIndex ? 0 : 0.05)) { bs = s; best = i; } // kleiner Vorteil fürs aktuelle Foto: kein Flackern
+  const P = new THREE.Vector3(), R = new THREE.Vector3(), punkte = [];
+  for (let iy = 0; iy < 6; iy++) for (let ix = 0; ix < 9; ix++) {
+    R.set((ix / 8) * 1.8 - 0.9, (iy / 5) * 1.8 - 0.9, 0.5).unproject(camera).sub(camera.position).normalize();
+    const t = R.y < -0.02 ? Math.min(-camera.position.y / R.y, 30) : 30;
+    punkte.push(P.copy(camera.position).addScaledVector(R, t).clone());
+  }
+  let best = kiFotoIndex, bs = -Infinity; const wert = ki.bilder.map(() => -Infinity);
+  if (ki.wahlAlt) ki.bilder.forEach((b, i) => { // Test: alte Auswahl nur nach Blickrichtung und Abstand
+    const y = THREE.MathUtils.degToRad(b.yaw), s = blick.x * Math.sin(y) - blick.z * Math.cos(y) - 0.06 * Math.hypot(camera.position.x - b.pos.x, camera.position.z - b.pos.z);
+    if (s > bs + (i === kiFotoIndex ? 0 : 0.05)) { bs = s; best = i; } });
+  else ki.bilder.forEach((b, i) => {
+    const k = kiFotoKamera(i); if (!k) return;
+    let drin = 0;
+    for (const q of punkte) { const v = q.clone().project(k); if (v.z < 1 && Math.abs(v.x) < 0.98 && Math.abs(v.y) < 0.98) drin++; }
+    const kb = new THREE.Vector3(); k.getWorldDirection(kb);
+    const s = drin / punkte.length + 0.35 * blick.dot(kb) - 0.02 * Math.hypot(camera.position.x - b.pos.x, camera.position.z - b.pos.z);
+    wert[i] = s;
+    if (s > bs + (i === kiFotoIndex ? 0 : 0.06)) { bs = s; best = i; } // kleiner Vorteil fürs aktuelle Foto: kein Flackern
   });
+  let zweit = -1; wert.forEach((s, i) => { if (i !== best && s > -Infinity && (zweit < 0 || s > wert[zweit])) zweit = i; });
+  // zweitbestes Foto füllt im freien Umschauen die Bereiche außerhalb des Bildes von Foto A
+  ki.fuellFoto = zweit; if (ki.uniforms) ki.uniforms.uFuell.value = zweit;
   if (best !== ki.zeige?.a) { kiWechsel = { von: ki.zeige?.a ?? kiFotoIndex, nach: best, start: jetzt }; return true; }
   return false;
 }
@@ -283,7 +370,14 @@ async function kiVerdecktesFuellen() {
   try {
     for (const b of ki.bilder.filter((x) => !x.fuellBild)) {
       const nr = ki.bilder.indexOf(b) + 1, { bild, maske } = hintergrundMaske(b.bild, b.tiefe);
-      b.fuellBild = await lamaFuellen(bild, maske, (t) => zeigeMeldung(`Foto ${nr}: ${t}`));
+      const fuell = await lamaFuellen(bild, maske, (t) => zeigeMeldung(`Foto ${nr}: ${t}`));
+      // Tiefe des ergänzten Bildes: gibt dem Hintergrund hinter Büschen und Ecken eine echte Form (freies Umschauen)
+      if (fuell !== bild) {
+        zeigeMeldung(`Foto ${nr}: Form der ergänzten Bereiche wird berechnet …`);
+        const tf = await tiefeSchaetzen(fuell, () => {});
+        b.hgTiefe = hintergrundAusFuellung(b.tiefe, tf, maske, bild.width, bild.height);
+      }
+      b.fuellBild = fuell;
       neu++;
     }
   } catch (err) { console.error(err); zeigeMeldung('Die KI zum Ergänzen verdeckter Bereiche konnte nicht rechnen – es bleibt die einfache Füllung. ' + (err.message || err)); return false; }
@@ -739,6 +833,7 @@ function neuBauen(kameraZuruecksetzen = false, panelNeuZeichnen = true) {
     controls.target.set(0, -0.3, 0);
     controls.update();
   }
+  kiAngleichAnwenden();
   if (panelNeuZeichnen) zeichnePanel();
   rendern(); kiHorizontLinie();
 }
