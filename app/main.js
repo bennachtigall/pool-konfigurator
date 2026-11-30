@@ -730,7 +730,7 @@ $('garten-dateien').addEventListener('change', async (e) => {
     const n = await bilderHinzu(dateien);
     zustand.umgebung = 'garten3d';
     neuBauen(true); groesseAnpassen();
-    zeigeMeldung(n ? `${n} Foto(s) geladen. Mit der Maus umschauen; unter „Darstellung“ Blickrichtung, Horizont und Drehung anpassen.` : 'Es können höchstens 4 Fotos geladen werden.');
+    zeigeMeldung(n ? `${n} Foto(s) geladen. Mit der Maus umschauen; unter „Garten & Ansicht“ Blickrichtung, Horizont und Drehung anpassen.` : 'Es können höchstens 4 Fotos geladen werden.');
   } catch (err) { zeigeMeldung(err.message); }
 });
 
