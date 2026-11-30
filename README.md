@@ -28,6 +28,8 @@ Die Startseite (`index.html`, wird von `start.command` geöffnet) bietet zwei Ve
 
 ## Bedienung
 
+- **Bedienfeld:** aufklappbare Bereiche (Becken, Farbe, Einstieg, Umrandung, Zubehör, Überdachung, Abdeckung, Garten & Ansicht, Darstellung, Ergebnis festhalten). Immer nur einer ist offen; im zugeklappten Kopf steht, was gewählt ist. Die Garten-Modi haben eigene, einzeln aufklappbare Unterbereiche. Welche Bereiche offen sind, merkt sich nur der Browser auf diesem Rechner (keine Kundendaten).
+
 - **Ansicht:** Ziehen = drehen, Mausrad oder zwei Finger = zoomen, rechte Maustaste oder zwei Finger ziehen = verschieben.
 - **Kundengarten 3D (zum Umschauen):** Unter „Darstellung → Umgebung“ 1–4 Gartenfotos oder ein 360°-Panorama laden. Daraus entsteht eine Rundum-Umgebung, in der man sich mit der Maus frei umschaut; nah am Pool liegt ein echter Boden (Rasen, Pflaster, Kies). Am besten vom späteren Pool-Standort aus fotografieren (Panorama oder je ein Foto nach vorn, rechts, hinten, links). Die Fotos wirken wie eine Kulisse – echte 3D-Formen von Bäumen oder Häusern lassen sich aus Fotos lokal nicht berechnen.
 - **Fotomontage (ein Foto):** Unter „Darstellung → Umgebung“ ein Gartenfoto laden. Kamerahöhe, Neigung und Bildwinkel an das Foto anpassen, den Pool mit Maus oder Finger an die gewünschte Stelle ziehen (Mausrad dreht ihn), Sonne und Helligkeit passend einstellen. Screenshot und Zusammenfassung enthalten Foto und Pool. Das Foto bleibt nur auf diesem Rechner, es wird nicht hochgeladen und nicht mit der Konfiguration gespeichert.

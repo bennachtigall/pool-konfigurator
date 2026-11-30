@@ -456,7 +456,44 @@ const el = (tag, attr = {}, ...kinder) => {
   kinder.flat(Infinity).forEach((k) => e.append(k));
   return e;
 };
-const abschnitt = (titel, ...inhalt) => el('section', {}, el('h2', { textContent: titel }), ...inhalt);
+// ---------- Aufklappbare Bereiche ----------
+// Hauptbereiche als Akkordeon (immer nur einer offen); im zugeklappten Kopf steht kurz, was gewählt ist.
+// Unterbereiche (Überschrift h3 bis zur nächsten h3 oder einer Trennmarke) klappen einzeln auf.
+// Welche Bereiche offen sind, merkt sich nur dieser Browser (keine Kundendaten, nichts wird gesendet).
+const uiOffen = (() => { try { return JSON.parse(localStorage.getItem('poolmaris-ui-offen')) || {}; } catch { return {}; } })();
+const uiMerken = () => { try { localStorage.setItem('poolmaris-ui-offen', JSON.stringify(uiOffen)); } catch { /* privater Modus */ } };
+/** Ende einer Gruppe von Unterbereichen: Was danach kommt, ist wieder immer sichtbar. */
+const unterEnde = () => el('hr', { className: 'unter-ende' });
+function abschnitt(titel, ...inhalt) {
+  const [t, kurz] = [].concat(titel);
+  const kopf = el('summary', {}, el('span', { className: 'titel', textContent: t }), kurz ? el('span', { className: 'kurz', textContent: kurz }) : '');
+  const koerper = el('div', { className: 'inhalt' }, ...inhalt);
+  unterBereiche(koerper, t);
+  const d = el('details', { className: 'bereich' }, kopf, koerper);
+  d.dataset.titel = t;
+  d.open = uiOffen[t] ?? t === 'Becken';
+  d.addEventListener('toggle', () => {
+    uiOffen[t] = d.open;
+    if (d.open) for (const x of d.parentElement?.querySelectorAll(':scope > details.bereich') ?? []) if (x !== d && x.open) { x.open = false; uiOffen[x.dataset.titel] = false; }
+    uiMerken();
+  });
+  return d;
+}
+function unterBereiche(koerper, haupt) {
+  let ziel = null;
+  for (const k of [...koerper.childNodes]) {
+    if (k.nodeType === 1 && k.classList.contains('unter-ende')) { ziel = null; k.remove(); continue; }
+    if (k.nodeType === 1 && k.tagName === 'H3') {
+      const schluessel = haupt + ' / ' + k.textContent;
+      ziel = el('div', { className: 'inhalt' });
+      const d = el('details', { className: 'unterbereich' }, el('summary', { textContent: k.textContent }), ziel);
+      d.open = uiOffen[schluessel] ?? false;
+      d.addEventListener('toggle', () => { uiOffen[schluessel] = d.open; uiMerken(); });
+      koerper.replaceChild(d, k); continue;
+    }
+    if (ziel) ziel.append(k);
+  }
+}
 
 /** Auswahlliste. optionen: [{ wert, text, ok, grund }]. Nicht erlaubte Einträge sind ausgegraut + erklärt. */
 function auswahl(label, optionen, wert, onChange) {
@@ -528,7 +565,7 @@ function zeichnePanel() {
 
   // --- Becken ---
   const groesseText = (x) => beckenText(pool, x);
-  root.append(abschnitt('Becken',
+  root.append(abschnitt(['Becken', `${pool.name} · ${groesseText(g)}`],
     auswahl('Beckentyp', daten.pools.map((p) => ({ wert: p.id, text: p.name })), zustand.poolId, (v) => { zustand.poolId = v; zustand.groesseIdx = 0; neuBauen(true); }),
     auswahl('Größe', pool.groessen.map((x, i) => ({ wert: i, text: groesseText(x) })), zustand.groesseIdx, (v) => setze('groesseIdx', +v, true)),
     hinweis([g.inhalt_m3 ? `ca. ${g.inhalt_m3} m³ Wasser. ` : '', pool.bauweise].join(''))));
@@ -536,14 +573,14 @@ function zeichnePanel() {
   // --- Farbe ---
   const farbIds = pool.folienfarben || pool.plattenfarben;
   const farbTab = istPP ? daten.farben_3d.pp_platten : daten.farben_3d.folie;
-  root.append(abschnitt(istPP ? 'Plattenfarbe' : 'Folienfarbe',
+  root.append(abschnitt([istPP ? 'Plattenfarbe' : 'Folienfarbe', farbTab[zustand.farbe]?.name ?? name(zustand.farbe)],
     farbknoepfe(farbIds, zustand.farbe, (id) => farbTab[id].hex, (id) => setze('farbe', id), (id) => farbTab[id].name),
     pool.oberflaechen ? auswahl('Oberfläche', pool.oberflaechen.map((o) => ({ wert: o, text: name(o) })), zustand.oberflaeche, (v) => setze('oberflaeche', v)) : ''));
 
   // --- Einstieg ---
   const einstiege = [pool.einstieg.standard, ...pool.einstieg.alternativen];
   const istLeiter = /leiter/.test(zustand.einstieg);
-  root.append(abschnitt('Einstieg',
+  root.append(abschnitt(['Einstieg', daten.treppen[zustand.einstieg].name + (istLeiter && m.form !== 'rechteck' ? '' : `, ${zustand.seite}`)],
     auswahl('Treppe / Leiter', einstiege.map((e) => ({ wert: e, text: daten.treppen[e].name })), zustand.einstieg, (v) => setze('einstieg', v)),
     hinweis(daten.treppen[zustand.einstieg].beschreibung + (pool.einstieg.hinweis ? ` – ${pool.einstieg.hinweis}` : '')),
     !istLeiter || m.form === 'rechteck' ? auswahl('Position an der Schmalseite', [{ wert: 'links', text: 'Links' }, { wert: 'rechts', text: 'Rechts' }], zustand.seite, (v) => setze('seite', v)) : ''));
@@ -551,7 +588,7 @@ function zeichnePanel() {
   // --- Umrandung ---
   const uOpt = daten.umrandungen.map((u) => { const st = umrandungStatus(u, pool, m); return { wert: u.id, text: u.name, ok: st.ok, grund: st.grund }; });
   const uGew = daten.umrandungen.find((u) => u.id === zustand.umrandung);
-  root.append(abschnitt('Umrandung',
+  root.append(abschnitt(['Umrandung', uGew ? uGew.name : 'Ohne Umrandung'],
     auswahl('Beckenrandsteine', [{ wert: '', text: 'Ohne Umrandung (schlichte Kante)' }, ...uOpt], zustand.umrandung, (v) => {
       zustand.umrandung = v;
       if (v) { const u = daten.umrandungen.find((x) => x.id === v); zustand.umrandungFarbe = u.farben[0].id || u.farben[0]; }
@@ -566,7 +603,7 @@ function zeichnePanel() {
   const { liste: leds, grundNicht } = ledListe(daten, pool);
   const sk = skimmerStatus(daten, pool);
   const skz = daten.zubehoer.premium_skimmer;
-  root.append(abschnitt('Zubehör',
+  root.append(abschnitt(['Zubehör', [zustand.led ? `${zustand.ledAnzahl}× ${leds.find((l) => l.id === zustand.led)?.name ?? 'LED'}` : 'ohne LED', zustand.premiumSkimmer ? 'Premium Skimmer' : 'Standard-Skimmer'].join(' · ')],
     leds.length
       ? [auswahl('Beleuchtung', [{ wert: '', text: 'Ohne LED' }, ...leds.map((l) => ({ wert: l.id, text: l.name }))], zustand.led, (v) => setze('led', v)),
         zustand.led ? [
@@ -592,7 +629,7 @@ function zeichnePanel() {
     if (ueGew.schienenseite) ueBlock.push(auswahl('Schiene', ueGew.schienenseite.map((s) => ({ wert: s, text: name(s) })), zustand.ueSchiene, (v) => setze('ueSchiene', v)));
     ueBlock.push(regler('Öffnung der Überdachung', zustand.ueOeffnung, 0, 1, 0.02, (v, fertig) => { zustand.ueOeffnung = v; neuBauen(false, fertig); }));
   }
-  root.append(abschnitt('Überdachung', ueBlock));
+  root.append(abschnitt(['Überdachung', ueGew ? ueGew.name : 'Keine'], ueBlock));
 
   // --- Abdeckung ---
   const abOpt = daten.abdeckungen.map((a) => { const st = abdeckungStatus(a, pool, m); return { wert: a.id, text: a.name, ok: st.ok, grund: st.grund }; });
@@ -602,7 +639,30 @@ function zeichnePanel() {
     abBlock.push(...abdeckungOptionen(aGew, m));
     abBlock.push(regler(aGew.id === 'waludeck_origin' ? 'Terrasse verschieben' : 'Öffnung der Abdeckung', zustand.abOeffnung, 0, 1, 0.02, (v, fertig) => { zustand.abOeffnung = v; neuBauen(false, fertig); }));
   }
-  root.append(abschnitt('Abdeckung', abBlock));
+  root.append(abschnitt(['Abdeckung', aGew ? aGew.name : 'Keine'], abBlock));
+
+  // --- Garten & Ansicht ---
+  root.append(abschnitt(['Garten & Ansicht', { rasen: 'Rasen (Garten)', frei: 'Freies 3D-Modell', ki: 'KI-Garten aus Fotos', garten3d: 'Kundengarten 3D', foto: 'Fotomontage' }[zustand.umgebung]],
+    auswahl('Umgebung', [{ wert: 'rasen', text: 'Rasen (Garten)' }, { wert: 'frei', text: 'Freies 3D-Modell (ohne Rasen)' }, { wert: 'garten3d', text: 'Kundengarten 3D (Fotos, zum Umschauen)' }, { wert: 'foto', text: 'Fotomontage (ein Foto, feste Ansicht)' }], zustand.umgebung, (v) => {
+      const vorher = zustand.umgebung; zustand.umgebung = v; if (v !== 'frei') zustand.schnitt = 'aus';
+      neuBauen(vorher === 'foto' && v !== 'foto'); groesseAnpassen();
+      if (v === 'foto' && !fotoBild()) $('foto-datei').click(); // gleich nach dem Foto fragen
+      if (v === 'garten3d' && !gartenBilder().length) $('garten-dateien').click();
+    }),
+    zustand.umgebung === 'foto' ? fotoBedienung() : '',
+    zustand.umgebung === 'garten3d' ? gartenBedienung() : '',
+    unterEnde()));
+
+  // --- Darstellung ---
+  root.append(abschnitt(['Darstellung', `Qualität ${{ niedrig: 'Niedrig', mittel: 'Mittel', hoch: 'Hoch', ultra: 'Ultra' }[qualitaet]}${zustand.schnitt !== 'aus' ? ' · Schnitt' : ''}`],
+    zustand.umgebung === 'foto' ? '' : pool.aufbau
+      ? [auswahl('Schnitt durch das Becken', [{ wert: 'aus', text: 'Aus' }, { wert: 'quer', text: 'Querschnitt' }, { wert: 'laengs', text: 'Längsschnitt' }], zustand.schnitt,
+          (v) => { zustand.schnitt = v; if (v !== 'aus') zustand.umgebung = 'frei'; neuBauen(); kameraAufSchnitt(); }),
+        zustand.schnitt !== 'aus' ? [regler('Lage des Schnitts', zustand.schnittLage, 0.05, 0.95, 0.01, (v, fertig) => { zustand.schnittLage = v; neuBauen(false, fertig); if (!fertig) kameraAufSchnitt(); }),
+          hinweis('Der Schnitt zeigt: ' + pool.aufbau.schichten.join(' · '))] : '']
+      : hinweis('Einen Schnitt gibt es bei Systemstein-, Kompakt- und Polypropylen-Becken.'),
+    auswahl('Qualität', [{ wert: 'niedrig', text: 'Niedrig (schnell)' }, { wert: 'mittel', text: 'Mittel' }, { wert: 'hoch', text: 'Hoch (Standard)' }, { wert: 'ultra', text: 'Ultra (sehr scharf, bewegtes Wasser)' }], qualitaet, (v) => { setzeQualitaet(v); }),
+    hinweis(zustand.umgebung === 'foto' ? 'Bedienung: Pool mit der Maus oder dem Finger auf dem Foto verschieben. Mausrad = Pool drehen.' : 'Bedienung: Ziehen = drehen, Mausrad oder zwei Finger = zoomen, rechte Maustaste oder zwei Finger ziehen = verschieben.')));
 
   // --- Ergebnis festhalten (Phase 4) ---
   const projekt = el('input', { type: 'text', id: 'projekt', maxLength: 80, value: zustand.projekt, placeholder: 'z. B. Familie Muster' });
@@ -610,7 +670,7 @@ function zeichnePanel() {
   const knopf = (text, fn) => { const b = el('button', { type: 'button', className: 'knopf', textContent: text }); b.addEventListener('click', fn); return b; };
   const datei = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
   datei.addEventListener('change', async () => { if (datei.files[0]) await konfigurationLaden(datei.files[0]); datei.value = ''; });
-  root.append(abschnitt('Ergebnis festhalten',
+  root.append(abschnitt(['Ergebnis festhalten', 'Drucken · Bild · 3D-Datei · Speichern'],
     el('label', { htmlFor: 'projekt', textContent: 'Projektname (optional, nur für die Zusammenfassung)' }), projekt,
     el('div', { className: 'knoepfe' },
       knopf('Zusammenfassung drucken / als PDF', zusammenfassungDrucken),
@@ -620,24 +680,6 @@ function zeichnePanel() {
       knopf('Konfiguration laden …', () => datei.click()), datei),
     hinweis('Alles bleibt auf diesem Rechner: Die Dateien werden direkt heruntergeladen, nichts wird hochgeladen.')));
 
-  // --- Darstellung ---
-  root.append(abschnitt('Darstellung',
-    auswahl('Umgebung', [{ wert: 'rasen', text: 'Rasen (Garten)' }, { wert: 'frei', text: 'Freies 3D-Modell (ohne Rasen)' }, { wert: 'garten3d', text: 'Kundengarten 3D (Fotos, zum Umschauen)' }, { wert: 'foto', text: 'Fotomontage (ein Foto, feste Ansicht)' }], zustand.umgebung, (v) => {
-      const vorher = zustand.umgebung; zustand.umgebung = v; if (v !== 'frei') zustand.schnitt = 'aus';
-      neuBauen(vorher === 'foto' && v !== 'foto'); groesseAnpassen();
-      if (v === 'foto' && !fotoBild()) $('foto-datei').click(); // gleich nach dem Foto fragen
-      if (v === 'garten3d' && !gartenBilder().length) $('garten-dateien').click();
-    }),
-    zustand.umgebung === 'foto' ? fotoBedienung() : '',
-    zustand.umgebung === 'garten3d' ? gartenBedienung() : '',
-    zustand.umgebung === 'foto' ? '' : pool.aufbau
-      ? [auswahl('Schnitt durch das Becken', [{ wert: 'aus', text: 'Aus' }, { wert: 'quer', text: 'Querschnitt' }, { wert: 'laengs', text: 'Längsschnitt' }], zustand.schnitt,
-          (v) => { zustand.schnitt = v; if (v !== 'aus') zustand.umgebung = 'frei'; neuBauen(); kameraAufSchnitt(); }),
-        zustand.schnitt !== 'aus' ? [regler('Lage des Schnitts', zustand.schnittLage, 0.05, 0.95, 0.01, (v, fertig) => { zustand.schnittLage = v; neuBauen(false, fertig); if (!fertig) kameraAufSchnitt(); }),
-          hinweis('Der Schnitt zeigt: ' + pool.aufbau.schichten.join(' · '))] : '']
-      : hinweis('Einen Schnitt gibt es bei Systemstein-, Kompakt- und Polypropylen-Becken.'),
-    auswahl('Qualität', [{ wert: 'niedrig', text: 'Niedrig (schnell)' }, { wert: 'mittel', text: 'Mittel' }, { wert: 'hoch', text: 'Hoch (Standard)' }, { wert: 'ultra', text: 'Ultra (sehr scharf, bewegtes Wasser)' }], qualitaet, (v) => { setzeQualitaet(v); }),
-    hinweis(zustand.umgebung === 'foto' ? 'Bedienung: Pool mit der Maus oder dem Finger auf dem Foto verschieben. Mausrad = Pool drehen.' : 'Bedienung: Ziehen = drehen, Mausrad oder zwei Finger = zoomen, rechte Maustaste oder zwei Finger ziehen = verschieben.')));
   panel.scrollTop = scroll;
 }
 
@@ -677,7 +719,7 @@ function gartenBedienung() {
       r('Sonnenrichtung (°)', 'sonneRichtung', 0, 360, 1),
       r('Sonnenhöhe (°)', 'sonneHoehe', 5, 85, 1),
       r('Helligkeit', 'helligkeit', 0.4, 1.6, 0.02),
-      el('div', { className: 'knoepfe' }, zurueck),
+      unterEnde(), el('div', { className: 'knoepfe' }, zurueck),
     ] : '',
   ];
 }
@@ -717,7 +759,7 @@ function fotoBedienung() {
     r('Sonnenhöhe (°)', 'sonneHoehe', 5, 85, 1),
     r('Helligkeit', 'helligkeit', 0.4, 1.6, 0.02),
     r('Schattenstärke', 'schatten', 0, 0.9, 0.02),
-    el('div', { className: 'knoepfe' }, zurueck),
+    unterEnde(), el('div', { className: 'knoepfe' }, zurueck),
   ];
 }
 
