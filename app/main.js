@@ -602,7 +602,7 @@ function zeichnePanel() {
   const uGew = daten.umrandungen[0];
   const steinName = (id) => uGew.farben.find((f) => (f.id || f) === id)?.name || name(id);
   const wpcD = daten.wpc_terrasse;
-  root.append(abschnitt(['Beckenrand', `Randsteine ${steinName(zustand.umrandungFarbe).toLowerCase()}${zustand.wpc ? ' · WPC-Terrasse' : ''}`],
+  root.append(abschnitt(['Beckenrand', `Randsteine ${steinName(zustand.umrandungFarbe)}${zustand.wpc ? ' · WPC-Terrasse' : ''}`],
     el('label', { textContent: 'Farbe der Beckenrandsteine' }),
     farbknoepfe(uGew.farben.map((f) => f.id || f), zustand.umrandungFarbe, hexVon, (id) => setze('umrandungFarbe', id), steinName),
     hinweis(`${uGew.material}. Stein ${komma(steinMasse(uGew).l * 100)} × ${komma(steinMasse(uGew).b * 100)} cm, bündig verlegt.${pool.form !== 'rechteck' ? ' Bei runden Formen mit Radiensteinen.' : ''}`),
