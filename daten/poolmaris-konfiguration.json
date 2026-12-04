@@ -621,15 +621,15 @@
     },
     "edelstahlleiter_v2a": {
       "name": "Edelstahl-Einstiegsleiter V2A",
-      "beschreibung": "Edelstahlleiter in Treppenform (Weitholm), mittig an der Schmalseite"
+      "beschreibung": "Edelstahlleiter (Weitholm) mit flachen Trittstufen, mittig an der Schmalseite"
     },
     "tiefbeckenleiter_v2a": {
       "name": "Tiefbeckenleiter V2A Weitholm",
-      "beschreibung": "Edelstahlleiter in Treppenform (Weitholm), mittig an der Schmalseite"
+      "beschreibung": "Edelstahlleiter (Weitholm) mit flachen Trittstufen, mittig an der Schmalseite"
     },
     "edelstahlleiter": {
       "name": "Edelstahl-Einstiegsleiter",
-      "beschreibung": "Edelstahlleiter in Treppenform (Weitholm), mittig an der Schmalseite"
+      "beschreibung": "Edelstahlleiter (Weitholm) mit flachen Trittstufen, mittig an der Schmalseite"
     },
     "_richtwerte": {
       "_hinweis": "Richtwerte für das 3D-Modell, nicht aus den Datenblättern. Vom Auftraggeber am 2026-11-15 bestätigt.",
@@ -650,7 +650,7 @@
       "leiter": {
         "breite_m": 0.5,
         "stufe_tiefe_m": 0.1,
-        "_hinweis": "Treppenform wie Weitholm-Leiter; Maße Richtwerte, Bild der Leiter fehlt noch"
+        "_hinweis": "Form nach Produktbild Weitholm-Leiter (2026-12-04): Bogen über den Rand in Bodenhülsen, senkrechte Holme, flache Trittstufen"
       },
       "_hinweis_2": "Seitliche Treppe 70–75 cm breit; Sitzbank auf Höhe der 2. Stufe (Besprechung mit dem Chef, 2026-12-04, PP-Datenblatt S. 3)."
     }
@@ -1387,7 +1387,6 @@
     "Roll'Top 200: Datenblatt/Katalog fehlt, Darstellung vorläufig wie Roll'Top 100 mit Haube.",
     "Azure Flat Compact Boxsystem: Modulanzahl je Größe (5/6/7) aus Kundenfotos abgeleitet – bestätigen.",
     "WaluDeck Eco/Premium: genaue Höhen und Traglasten aus Katalog S. 53–63 übernehmen.",
-    "Leiter (Weitholm): Bild fehlt, Form als Treppenleiter nachgebaut.",
     "Rundpool: wird jetzt ebenfalls mit Beckenrandsteinen gezeigt („Pool immer mit Randsteinen“) – bestätigen."
   ],
   "zubehoer": {

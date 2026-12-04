@@ -420,9 +420,10 @@ function baueEinstieg(group, { m, einstieg, seite, r, wand, edelstahl }) {
 }
 
 /**
- * Edelstahlleiter in Treppenform (Weitholm): zwei breit stehende Holme, die über den Beckenrand gebogen sind und
- * im Becken schräg nach unten von der Wand weg laufen, dazwischen flache Trittstufen. Mittig an der Schmalseite,
- * leicht versetzt (Platz für die Einlaufdüsen).
+ * Edelstahlleiter (Weitholm, nach Produktbild): zwei Holme, die außen in Bodenhülsen mit Abdeckrosette im Randstein
+ * stecken, in einem großen Bogen über den Beckenrand führen, schräg zur Wand abfallen und dann senkrecht ins Becken
+ * gehen. Dazwischen flache Edelstahl-Trittstufen mit schwarzen Endkappen; unten J-förmige Füße mit Wandpuffern.
+ * Mittig an der Schmalseite, leicht versetzt (Platz für die Einlaufdüsen).
  */
 function baueLeiter(group, m, seite, r, edelstahl) {
   const { T } = m, lr = r.leiter ?? { breite_m: 0.5, stufe_tiefe_m: 0.1 };
@@ -430,26 +431,31 @@ function baueLeiter(group, m, seite, r, edelstahl) {
   const w = endpunkt(m, -1, zc), nx = w.nx, nz = w.nz;         // Wandpunkt und Richtung ins Becken
   const tx = -nz, tz = nx;                                      // entlang der Wand
   const P = (innen, y, quer) => new THREE.Vector3(w.x + nx * innen + tx * quer, y, w.z + nz * innen + tz * quer);
-  const oben = 0.78, rr = 0.12, unten = -Math.min(T - 0.2, 1.2), neig = 0.32; // Holm unten 32 cm von der Wand
-  const rohr = 0.021;
+  const unten = -Math.min(T - 0.15, 1.25), rohr = 0.021, iv = 0.11;  // iv: Abstand der senkrechten Holme von der Wand
+  const schwarz = new THREE.MeshStandardMaterial({ color: 0x151719, roughness: 0.6 });
   for (const q of [-lr.breite_m / 2, lr.breite_m / 2]) {
-    const c = new THREE.CurvePath();
-    c.add(new THREE.LineCurve3(P(-0.30, 0.02, q), P(-0.30, oben - rr, q)));                          // Standrohr außen auf dem Rand
-    c.add(new THREE.QuadraticBezierCurve3(P(-0.30, oben - rr, q), P(-0.30, oben, q), P(-0.30 + rr, oben, q)));
-    c.add(new THREE.LineCurve3(P(-0.30 + rr, oben, q), P(0.10 - rr, oben, q)));
-    c.add(new THREE.QuadraticBezierCurve3(P(0.10 - rr, oben, q), P(0.10, oben, q), P(0.10, oben - rr, q)));
-    c.add(new THREE.LineCurve3(P(0.10, oben - rr, q), P(0.10, -0.05, q)));                           // senkrecht bis knapp unter den Rand
-    c.add(new THREE.LineCurve3(P(0.10, -0.05, q), P(neig, unten, q)));                               // schräg nach unten (Treppenform)
-    group.add(new THREE.Mesh(new THREE.TubeGeometry(c, 64, rohr, 10), edelstahl));
-    const fuss = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.012, 16), edelstahl); fuss.position.copy(P(-0.30, 0.025, q)); group.add(fuss);
-    const puffer = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 8), new THREE.MeshStandardMaterial({ color: 0xf2f2f0, roughness: 0.6 })); puffer.position.copy(P(neig + 0.01, unten, q)); group.add(puffer);
+    const c = new THREE.CurvePath(), L = (a, b) => c.add(new THREE.LineCurve3(a, b)), Q = (a, k, b) => c.add(new THREE.QuadraticBezierCurve3(a, k, b));
+    L(P(-0.30, 0.0, q), P(-0.30, 0.55, q));                                         // aus der Bodenhülse senkrecht hoch
+    Q(P(-0.30, 0.55, q), P(-0.30, 0.90, q), P(-0.12, 0.86, q));                     // großer Bogen oben
+    L(P(-0.12, 0.86, q), P(iv - 0.03, 0.24, q));                                    // schräg zur Wand hin abfallend
+    Q(P(iv - 0.03, 0.24, q), P(iv, 0.16, q), P(iv, 0.06, q));                       // in die Senkrechte
+    L(P(iv, 0.06, q), P(iv, unten + 0.08, q));                                      // senkrecht ins Becken
+    Q(P(iv, unten + 0.08, q), P(iv, unten - 0.02, q), P(0.03, unten, q));           // J-Fuß zurück zur Wand
+    group.add(new THREE.Mesh(new THREE.TubeGeometry(c, 96, rohr, 12), edelstahl));
+    const rosette = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.046, 0.012, 20), edelstahl); rosette.position.copy(P(-0.30, 0.026, q)); group.add(rosette);
+    const huelse = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.03, 16), schwarz); huelse.position.copy(P(-0.30, 0.04, q)); group.add(huelse);
+    const puffer = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 8), schwarz); puffer.position.copy(P(0.02, unten, q)); group.add(puffer);
   }
-  // Flache Trittstufen zwischen den Holmen (rutschhemmend, ca. 10 cm tief), Abstand ca. 25 cm
-  const tritt = new THREE.MeshStandardMaterial({ color: 0xe8ecee, metalness: 0.3, roughness: 0.45 });
-  for (let y = -0.28; y > unten + 0.08; y -= 0.25) {
-    const f = (y + 0.05) / (unten + 0.05), innen = 0.10 + (neig - 0.10) * f;
-    const st = new THREE.Mesh(new THREE.BoxGeometry(lr.stufe_tiefe_m, 0.025, lr.breite_m - 0.03), tritt);
-    st.position.copy(P(innen, y, 0)); st.rotation.y = Math.atan2(nx, nz) + Math.PI / 2; group.add(st);
+  // Flache Trittstufen (Edelstahl, ca. 8 cm tief) mit schwarzen Endkappen, Abstand ca. 25 cm
+  const tritt = new THREE.MeshStandardMaterial({ color: 0xdfe4e7, metalness: 0.55, roughness: 0.35 });
+  const dreh = Math.atan2(-nz, nx);
+  for (let y = -0.25; y > unten + 0.12; y -= 0.25) {
+    const st = new THREE.Mesh(new THREE.BoxGeometry(lr.stufe_tiefe_m * 0.8, 0.018, lr.breite_m - 0.02), tritt);
+    st.position.copy(P(iv + 0.02, y, 0)); st.rotation.y = dreh; group.add(st);
+    for (const q of [-lr.breite_m / 2, lr.breite_m / 2]) {
+      const kappe = new THREE.Mesh(new THREE.BoxGeometry(lr.stufe_tiefe_m * 0.85, 0.035, 0.03), schwarz);
+      kappe.position.copy(P(iv + 0.02, y, q - Math.sign(q) * 0.01)); kappe.rotation.y = dreh; group.add(kappe);
+    }
   }
 }
 
