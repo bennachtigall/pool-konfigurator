@@ -393,8 +393,10 @@ function baueEinstieg(group, { m, einstieg, seite, r, wand, edelstahl }) {
   const zRest = (b) => (s < 0 ? [-B / 2 + b, B / 2] : [-B / 2, B / 2 - b]);
   const keil = (form, i) => { // Dreieck oder Viertelkreis in der Ecke, Höhe passend zur Stufe i
     const leg = (breite * i) / n, sh = new THREE.Shape();
-    sh.moveTo(0, 0); sh.lineTo(leg, 0);
-    if (form === 'rund') sh.absarc(0, 0, leg, 0, (s * Math.PI) / 2, s < 0); else sh.lineTo(0, s * leg);
+    sh.moveTo(0, 0);
+    if (form === 'rund') { sh.lineTo(leg, 0); sh.absarc(0, 0, leg, 0, (s * Math.PI) / 2, s < 0); }
+    else if (s < 0) { sh.lineTo(leg, 0); sh.lineTo(0, -leg); }
+    else { sh.lineTo(0, leg); sh.lineTo(leg, 0); }           // gleiche Umlaufrichtung wie links, sonst fehlen die Flächen
     sh.closePath();
     const mesh = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: T - h * i, bevelEnabled: false, curveSegments: 24 }).rotateX(-Math.PI / 2), doppelt);
     mesh.position.set(x0, -T, s * B / 2); // Form-y wird zu Welt -z, Extrusion zu +y
@@ -413,9 +415,11 @@ function baueEinstieg(group, { m, einstieg, seite, r, wand, edelstahl }) {
   }
   if (mitBank) {
     // Sitzbank auf Höhe der 2. Stufe, so tief wie die Treppe dort – läuft bündig in die zweite Stufe hinein
-    const stufe = Math.min(2, n), tiefe = diagonal || rund ? (breite * stufe) / n : stufe * d;
-    const [za, zb] = zRest(breite - (diagonal || rund ? 0.02 : 0));
-    block(x0, x0 + Math.max(tiefe, 0.4), za, zb, -h * stufe);
+    // Bei diagonaler/runder Treppe läuft die Bank über die ganze Schmalseite bis in die Ecke und verschmilzt dort
+    // mit der 2. Stufe (die oberste Stufe sitzt darauf) – keine Lücke zwischen Bank und Treppe.
+    const stufe = Math.min(2, n), tiefe = Math.max(stufe * d, r.sitzstufe_sitzbank?.tiefe_m ?? 0.45);
+    const [za, zb] = diagonal || rund ? [-B / 2, B / 2] : zRest(breite);
+    block(x0, x0 + tiefe, za, zb, -h * stufe);
   }
 }
 

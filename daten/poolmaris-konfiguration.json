@@ -538,7 +538,9 @@
       "weiss": "#F2F2F0",
       "sand": "#E3D8B8",
       "hellgrau": "#C9CDD0",
-      "holzoptik": "#A98A63"
+      "holzoptik": "#A98A63",
+      "polywood_hell": "#C9A77C",
+      "polywood_graphit": "#3A3F44"
     },
     "terrasse": {
       "holz": {
@@ -952,7 +954,8 @@
       },
       "datenblatt_name": "Evolée",
       "profilabstand_m": 1.0,
-      "leiterausschnitt": true
+      "leiterausschnitt": true,
+      "_quelle": "Walter-Fachhändlerkatalog 2025 S. 26–27 (WaluCover EVOLE): Profile halbrund Ø 44 mm, PVC-Paneele 650 g/m², bis 11 × 5 m"
     },
     {
       "id": "waludeck_origin",
@@ -1071,15 +1074,14 @@
       },
       "versionen_unterschied": {
         "eco": {
-          "rahmen": "TM1",
-          "_hinweis": "niedriger, geringere Traglast"
+          "_hinweis": "wenige große Module, reduzierte Tragfähigkeit (nur Poolabdeckung, leichte Verkleidung)"
         },
         "premium": {
-          "rahmen": "TM2",
-          "_hinweis": "höher, höhere Traglast"
+          "_hinweis": "viele kleinere Module, hohe Tragfähigkeit (begehbar, schwere Verkleidung z. B. Feinsteinzeug)"
         }
       },
-      "_hinweis_versionen": "Eco/Premium unterscheiden sich in Höhe und Traglast (Besprechung mit dem Chef, 2026-12-04); genaue Werte aus Katalog S. 53–63 noch übernehmen."
+      "_hinweis_versionen": "Eco/Premium unterscheiden sich in Modulanzahl und Traglast, nicht in der Höhe. Höhe nach Modullänge: TM1 bis 6,00 m (16 cm), TM2 ab 6,25 m (24,3 cm). Quelle: Walter-Fachhändlerkatalog 2025 S. 56–61.",
+      "verkleidung_hinweis": "Optional Verkleidung „Moso“ (Bambus, 60 mm) oder Struktur für Keramikfliesen 60 × 60 cm"
     },
     {
       "id": "rolltop_100",
@@ -1093,15 +1095,13 @@
       "lamellen": {
         "pvc": [
           "hellgrau",
-          "mittelgrau",
           "weiss",
           "beige"
         ],
         "pc": [
           "solar",
           "solar_alu_look"
-        ],
-        "hinweis": "Laut Datenblatt Mittelgrau nicht kompatibel; vorläufig auf Wunsch wählbar, bitte klären"
+        ]
       },
       "masse_mm": {
         "pfosten_hoehe": 470,
@@ -1149,30 +1149,17 @@
     {
       "id": "rolltop_200",
       "name": "Roll'Top 200 (WaluRoll)",
-      "typ": "Vollautomatische Rollladenabdeckung, Überflur, mit Abdeckhaube",
-      "gestellfarben": [
-        "weiss",
-        "grau",
-        "anthrazit"
-      ],
+      "typ": "Vollautomatische Rollladenabdeckung, Überflur, Stützen mit Verbundholz-Verkleidung",
       "lamellen": {
         "pvc": [
           "hellgrau",
-          "mittelgrau",
           "weiss",
           "beige"
         ],
         "pc": [
           "solar",
           "solar_alu_look"
-        ],
-        "hinweis": "Laut Datenblatt Mittelgrau nicht kompatibel; vorläufig auf Wunsch wählbar, bitte klären"
-      },
-      "masse_mm": {
-        "pfosten_hoehe": 470,
-        "pfosten_breite": 210,
-        "pfosten_tiefe": 110,
-        "achshoehe": 385
+        ]
       },
       "breite_gesamt": "Beckenbreite + 370 mm",
       "breite_zwischen_pfosten": "Innenbreite des Beckens + 150 mm (oder maßgefertigt)",
@@ -1210,7 +1197,26 @@
       },
       "einbau": "überflur",
       "baender_abgerollt": 5,
-      "_hinweis": "Datenblatt/Katalog fehlt noch: Maße vorläufig wie Roll'Top 100, Welle mit Abdeckhaube dargestellt. Bitte mit Katalog prüfen."
+      "gestellfarben": [
+        "anthrazit",
+        "weiss"
+      ],
+      "verkleidungen": [
+        "polywood_hell",
+        "polywood_graphit"
+      ],
+      "varianten": [
+        "standard",
+        "solar"
+      ],
+      "masse_mm": {
+        "breite_gesamt_zusatz": 680,
+        "stuetze_hoehe": 500,
+        "stuetze_tiefe": 396,
+        "stuetze_breite": 220,
+        "verkleidung_oben": 373
+      },
+      "_quelle": "Walter-Fachhändlerkatalog 2025 S. 80, 86–88: X = Beckenbreite + 680 mm, A = 500, B = 396, D = 220, H = 373 mm; Solar: Paneel außen an der Stütze"
     },
     {
       "id": "rolltop_300",
@@ -1237,7 +1243,6 @@
       "lamellen": {
         "pvc": [
           "hellgrau",
-          "mittelgrau",
           "weiss",
           "beige"
         ],
@@ -1286,7 +1291,6 @@
         "wandbefestigung_edelstahl"
       ],
       "bank_trägt_erwachsenen": true,
-      "lamellen_hinweis": "Mittelgrau im Datenblatt grau hinterlegt; vorläufig wählbar, bitte klären",
       "bedingungen": {
         "nur_formen": [
           "rechteck",
@@ -1382,12 +1386,10 @@
   ],
   "offene_punkte": [
     "Rundpool: Ist 'Hellgrau' dieselbe Folie wie 'Grau' bei den anderen Pools?",
-    "Roll'Top 100 und 300: Ist die PVC-Lamelle Mittelgrau wählbar? Beim 100 steht im Datenblatt 'nicht kompatibel', beim 300 ist sie grau hinterlegt. Vorläufig bei beiden wählbar.",
     "Beckenrandsteine: Earthstone Grey heißt im Datenblatt „hellgrau“, laut Besprechung „mittelgrau“ – Bezeichnung bestätigen.",
-    "Roll'Top 200: Datenblatt/Katalog fehlt, Darstellung vorläufig wie Roll'Top 100 mit Haube.",
     "Azure Flat Compact Boxsystem: Modulanzahl je Größe (5/6/7) aus Kundenfotos abgeleitet – bestätigen.",
-    "WaluDeck Eco/Premium: genaue Höhen und Traglasten aus Katalog S. 53–63 übernehmen.",
-    "Rundpool: wird jetzt ebenfalls mit Beckenrandsteinen gezeigt („Pool immer mit Randsteinen“) – bestätigen."
+    "Rundpool: wird jetzt ebenfalls mit Beckenrandsteinen gezeigt („Pool immer mit Randsteinen“) – bestätigen.",
+    "Roll'Top 300: laut Datenblatt ist Mittelgrau ebenfalls nicht verfügbar – im Konfigurator für 100/200/300 entfernt."
   ],
   "zubehoer": {
     "led_weiss": {
@@ -1483,7 +1485,7 @@
     "hellgrau": "Hellgrau",
     "mittelgrau": "Mittelgrau",
     "beige": "Beige",
-    "solar": "Solar (Polycarbonat)",
+    "solar": "Solar",
     "solar_alu_look": "Solar Alu-Look (Polycarbonat)",
     "holzoptik": "Holzoptik",
     "gelb_sand": "Gelb-Sand",
@@ -1495,7 +1497,10 @@
     "seitlich": "seitlich",
     "einteilig": "einteilig",
     "zweiteilig": "zweiteilig",
-    "braun": "Braun"
+    "braun": "Braun",
+    "polywood_hell": "Polywood hell",
+    "polywood_graphit": "Polywood graphit",
+    "standard": "Standard (elektrisch)"
   },
   "skimmer_regel": {
     "_hinweis": "Praxisregel vom Auftraggeber, Schwelle 24 m² am 2026-11-15 bestätigt.",

@@ -173,14 +173,14 @@ export function baueAbdeckung(a, m, rand, o, farben) {
     const ueber = quer ? tk.terrasse_ueber_pool_m.breitenschienen : tk.terrasse_ueber_pool_m.laengsschienen;
     // Richtung entlang der Schienen (fährt) und quer dazu (Modullänge zwischen den Schienen)
     const entlang = (quer ? B : L) + ueber.entlang, spann = (quer ? L : B) + ueber.quer;
-    // Eco/Premium unterscheiden sich in Höhe und Traglast: Premium immer mit dem hohen Rahmen (TM2), Eco nur wenn nötig
-    const tm2 = premium || spann > tk.modul_tm1_bis_laenge_m + 1e-6;
-    const modul = tm2 ? 'TM2' : 'TM1', stufe = premium ? 'hoch' : 'mittel';
-    const bodenabstand = tk.bodenabstand_mm[stufe] / 1000, rahmenOben = tk.gesamthoehe_mm[modul][stufe] / 1000;
+    // Höhe nach Modullänge (Katalog): TM1 bis 6,00 m, TM2 darüber. Eco/Premium unterscheiden sich in der Modulanzahl.
+    const tm2 = spann > tk.modul_tm1_bis_laenge_m + 1e-6;
+    const modul = tm2 ? 'TM2' : 'TM1';
+    const bodenabstand = tk.bodenabstand_mm.mittel / 1000, rahmenOben = tk.gesamthoehe_mm[modul].mittel / 1000;
     const belag = tk.belag_dicke_m, oben = rahmenOben + belag, dicke = oben - bodenabstand;
     const hex = farben.terrasse[o.verkleidung].hex;
     const art = o.verkleidung === 'holz' ? 'holz' : 'fliese';
-    const breiten = modulBreiten(entlang, tk.modulbreiten_m, false);
+    const breiten = modulBreiten(entlang, tk.modulbreiten_m, premium); // Eco: wenige große, Premium: viele kleinere Module
     // Einheiten: eine oder zwei Terrassenhälften
     const haelften = zweiteilig && breiten.length > 1 ? [breiten.slice(0, Math.ceil(breiten.length / 2)), breiten.slice(Math.ceil(breiten.length / 2))] : [breiten];
     const verfahr = zweiteilig ? entlang * 0.5 : entlang;              // Fahrweg je Einheit
@@ -193,8 +193,9 @@ export function baueAbdeckung(a, m, rand, o, farben) {
       // Belag (frei wählbar: Holz/Feinsteinzeug) als durchgehende Verkleidung
       const oberMat = new THREE.MeshStandardMaterial({ color: hex, roughness: art === 'holz' ? 0.6 : 0.45, map: textur(art, art === 'holz' ? [spann / 1.2, breite / 0.6] : [spann / 0.9, breite / 0.9]) });
       const kante = new THREE.MeshStandardMaterial({ color: new THREE.Color(hex).multiplyScalar(0.8), roughness: 0.7 });
-      const platte = new THREE.Mesh(new THREE.BoxGeometry(spann, belag, breite), [kante, kante, oberMat, kante, kante, kante]);
-      platte.position.set(0, oben - belag / 2, 0);
+      // Belag je Modul, mit schmaler Fuge zwischen den Modulen (wie im Katalog sichtbar)
+      const platte = new THREE.Group(); { let pz = -breite / 2;
+        bs.forEach((b) => { const pl = new THREE.Mesh(new THREE.BoxGeometry(spann, belag, b - 0.008), [kante, kante, oberMat, kante, kante, kante]); pl.position.set(0, oben - belag / 2, pz + b / 2); platte.add(pl); pz += b; }); }
       // Seitenverkleidung bis zum Rahmen (Zarge) und Alu-Rahmen darunter
       const zarge = new THREE.Mesh(new THREE.BoxGeometry(spann - 0.04, rahmenOben - bodenabstand - 0.02, breite - 0.04), kante);
       zarge.position.set(0, (rahmenOben + bodenabstand) / 2 - 0.01, 0);
@@ -260,7 +261,30 @@ export function baueAbdeckung(a, m, rand, o, farben) {
   const bandZone = 0.35;                                               // abgerollt: letzte 35 cm nur Bänder zur Welle
   const lamEnde = xa - bandZone, lamStart = -L / 2 + (lamEnde + L / 2) * t;
 
-  if (a.id === 'rolltop_100' || a.id === 'rolltop_200') {
+  if (a.id === 'rolltop_200') {
+    // Roll'Top 200 (Katalog S. 86–87): U-förmige Stützen aus Alublech, oben ein Kasten mit Verbundholz-Verkleidung
+    // (Polywood); Solar: Paneel außen an der Stütze. X = Beckenbreite + 680 mm, Stütze 396 × 220 × 500 mm.
+    const mm = a.masse_mm, st = matte(farben.profil[o.gestell], 0.45, 0.3);
+    const holz = new THREE.MeshStandardMaterial({ color: farben.verkleidung_bank[o.verkleidung], roughness: 0.7, map: textur('holz', [0.6, 0.4]) });
+    const sh = mm.stuetze_hoehe / 1000, sd = mm.stuetze_tiefe / 1000, sb = mm.stuetze_breite / 1000, oben = mm.verkleidung_oben / 1000, blech = 0.008;
+    const zMitte = B / 2 + mm.breite_gesamt_zusatz / 2000 - sb / 2, wy = oben - 0.08;
+    for (const sz of [-1, 1]) {
+      // U-Stütze: vordere (zum Becken) und hintere Wange quer zur Beckenlänge, Bodenblech, Diagonalstrebe dazwischen
+      const g = new THREE.Group();
+      for (const dx of [-sd / 2 + blech / 2, sd / 2 - blech / 2]) { const w = new THREE.Mesh(new THREE.BoxGeometry(blech, sh, sb), st); w.position.set(dx, sh / 2, 0); g.add(w); }
+      const fuss = new THREE.Mesh(new THREE.BoxGeometry(sd, blech, sb), st); fuss.position.y = blech / 2; g.add(fuss);
+      const lang = Math.hypot(sd - 2 * blech, oben - 0.18);
+      const strebe = new THREE.Mesh(new THREE.BoxGeometry(lang, 0.03, sb * 0.6), st); strebe.position.set(0, (oben - 0.18) / 2 + blech, 0); strebe.rotation.z = Math.atan2(oben - 0.18, sd - 2 * blech); g.add(strebe);
+      const kasten = new THREE.Mesh(new THREE.BoxGeometry(sd - 2 * blech, 0.16, sb * 0.92), holz); kasten.position.set(0, oben - 0.08, 0); g.add(kasten);
+      if (o.variante === 'solar') { // Solarpaneel auf der zum Becken zeigenden Wange
+        const pan = new THREE.Mesh(new THREE.PlaneGeometry(sb * 0.7, sh * 0.62).rotateY(-Math.PI / 2), new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: solarTextur(), roughness: 0.2, clearcoat: 1 }));
+        pan.position.set(-sd / 2 - 0.0015, sh * 0.55, 0); g.add(pan);
+      }
+      g.position.set(xa, 0, sz * zMitte); group.add(g);
+    }
+    const welle = new THREE.Mesh(new THREE.CylinderGeometry(0.0905, 0.0905, 2 * zMitte - sb, 28).rotateX(Math.PI / 2), alu()); welle.position.set(xa, wy, 0); group.add(welle);
+    if (rr > 0.095) { const w = new THREE.Mesh(new THREE.CylinderGeometry(rr, rr, B - 0.05, 32).rotateX(Math.PI / 2), matte(lamHex, 0.5)); w.position.copy(welle.position); group.add(w); }
+  } else if (a.id === 'rolltop_100') {
     const gestell = matte(farben.profil[o.gestell], 0.45, 0.25);
     const mm = a.masse_mm, wy = mm.achshoehe / 1000, zp = B / 2 + 0.185 - mm.pfosten_breite / 2000;
     for (const sz of [-1, 1]) { // Pfosten auf dem Randstein, mittig zur Achse
@@ -273,11 +297,6 @@ export function baueAbdeckung(a, m, rand, o, farben) {
     // Motor sichtbar: Rohrmotor-Kopf mit Getriebe außen am Pfosten
     const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.16, 20).rotateX(Math.PI / 2), matte(0x2b2f32, 0.5, 0.3)); motor.position.set(xa, wy, -(zp + mm.pfosten_breite / 2000 + 0.08)); group.add(motor);
     const kasten = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.06), gestell); kasten.position.set(xa, wy - 0.1, -(zp + mm.pfosten_breite / 2000 + 0.03)); group.add(kasten);
-    if (a.id === 'rolltop_200') { // Roll'Top 200: Welle unter einer Abdeckhaube (vorläufige Darstellung)
-      const R = Math.max(rr, 0.25) + 0.05;
-      const haube = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 2 * zp - mm.pfosten_breite / 1000, 32, 1, true, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2), matte(farben.profil[o.gestell], 0.5, 0.2));
-      haube.material.side = THREE.DoubleSide; haube.position.copy(welle.position); group.add(haube);
-    }
   } else { // rolltop_300: Bank, mittig über der Achse
     const gross = L > a.bankgroessen_mm.medium.fuer_poollaenge_bis;
     const bk = gross ? a.bankgroessen_mm.large : a.bankgroessen_mm.medium;
@@ -319,7 +338,7 @@ export function baueAbdeckung(a, m, rand, o, farben) {
   const anzBaender = a.baender_abgerollt ?? 5, wb = breiteBei(lamEnde);
   for (let k = 0; k < anzBaender; k++) {
     const z = -wb / 2 + 0.25 + (k * (wb - 0.5)) / Math.max(anzBaender - 1, 1);
-    const yW = a.id === 'rolltop_300' ? 0.25 : (a.masse_mm?.achshoehe ?? 385) / 1000, l = Math.hypot(bandZone, yW);
+    const yW = a.id === 'rolltop_300' ? 0.25 : a.id === 'rolltop_200' ? (a.masse_mm.verkleidung_oben / 1000 - 0.08) : (a.masse_mm?.achshoehe ?? 385) / 1000, l = Math.hypot(bandZone, yW);
     const bd = new THREE.Mesh(new THREE.BoxGeometry(l, 0.003, 0.025), matte(0xd8d8d4, 0.7));
     bd.position.set(lamEnde + bandZone / 2, (0.025 + yW) / 2, z); bd.rotation.z = Math.atan2(yW - 0.025, bandZone); group.add(bd);
   }

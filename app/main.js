@@ -329,6 +329,7 @@ function abdeckungOptionenNormalisieren(a, m) {
     if (!ausfuehrungStatus(a, aus, m).ok) { o.richtung = 'laengs'; aus = o.teilung === 'zweiteilig' ? 'B' : 'A'; }
     o.ausfuehrung = aus;
   }
+  if (a.id === 'rolltop_200') { wahl('variante', a.varianten); wahl('verkleidung', a.verkleidungen); }
   if (a.id === 'rolltop_100' || a.id === 'rolltop_200') {
     wahl('gestell', a.gestellfarben);
     wahl('lamellen', [...a.lamellen.pvc, ...a.lamellen.pc]);
@@ -836,9 +837,10 @@ function abdeckungOptionen(a, m) {
       sel('Teilung', 'teilung', ['einteilig', 'zweiteilig']),
       sel('Verkleidung (frei wählbar)', 'verkleidung', a.verkleidungen));
   }
+  if (a.id === 'rolltop_200') aus.push(sel('Variante', 'variante', a.varianten),
+    el('label', { textContent: 'Verkleidung (Verbundholz)' }), farbknoepfe(a.verkleidungen, o.verkleidung, hexVon, (id) => { o.verkleidung = id; neuBauen(); }));
   if (a.id === 'rolltop_100' || a.id === 'rolltop_200') {
-    if (a._hinweis) aus.push(hinweis(a._hinweis));
-    aus.push(el('label', { textContent: 'Gestellfarbe' }), farbknoepfe(a.gestellfarben, o.gestell, hexVon, (id) => { o.gestell = id; neuBauen(); }),
+    aus.push(el('label', { textContent: a.id === 'rolltop_200' ? 'Stützen' : 'Gestellfarbe' }), farbknoepfe(a.gestellfarben, o.gestell, hexVon, (id) => { o.gestell = id; neuBauen(); }),
       el('label', { textContent: 'Lamellen' }), farbknoepfe([...a.lamellen.pvc, ...a.lamellen.pc], o.lamellen, hexVon, (id) => { o.lamellen = id; neuBauen(); }));
   }
   if (a.id === 'rolltop_300') {
@@ -939,6 +941,7 @@ function sammleAuswahl() {
     if (aGew.id === 'safty_individual') { const gr = saftyGroesse(aGew, m); rows.push(['Größe', `innen ${komma(gr.innen[0])} × ${komma(gr.innen[1])} m, außen ${komma(gr.aussen[0])} × ${komma(gr.aussen[1])} m`], ['Farbe', name(aGew.farbe)]); }
     if (aGew.id === 'waludeck_origin') rows.push(['Version', name(o.version)], ['Verschiebung', `${aGew.verschieberichtungen?.[o.richtung] ?? ''}, ${name(o.teilung)}`], ['Verkleidung', name(o.verkleidung)]);
     if (aGew.id === 'safty_individual' && /leiter/.test(zustand.einstieg)) rows.push(['Ausführung', 'mit Leiterausschnitt']);
+    if (aGew.id === 'rolltop_200') rows.push(['Variante', name(o.variante)], ['Verkleidung', name(o.verkleidung)]);
     if (aGew.id === 'rolltop_100' || aGew.id === 'rolltop_200') rows.push(['Gestellfarbe', name(o.gestell)], ['Lamellen', name(o.lamellen)]);
     if (aGew.id === 'rolltop_300') rows.push(['Variante', name(o.variante)], ['Verkleidung', name(o.verkleidung)], ['Stützen', name(o.stuetzen)], ['Lamellen', name(o.lamellen)]);
     rows.push(['Optionen', ids.length ? ids.map(name).join(', ') : 'keine']);
