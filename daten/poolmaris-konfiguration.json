@@ -85,7 +85,13 @@
           "verfuegbar_fuer": "alle Größen",
           "hinweis": "Aufpreis-Option. Das Trägersystem (Hartschaumplatten, Vinylplatten) ist im Set bereits enthalten, die Rundschalung (Dämmung der Außenwand) kommt optional dazu."
         }
-      ]
+      ],
+      "darstellung": {
+        "wand": "dünne Stahlwand",
+        "handlauf": "Metallring mit Kunststoff-Handlauf",
+        "fundament": "Betonfundament",
+        "immer_eingelassen": true
+      }
     },
     {
       "id": "ovalpool",
@@ -174,7 +180,13 @@
         "Einlaufdüsen & Skimmer",
         "Solarplane & Winterabdeckung"
       ],
-      "optionen": []
+      "optionen": [],
+      "darstellung": {
+        "wand": "dünne Stahlwand",
+        "handlauf": "Metallring mit Kunststoff-Handlauf",
+        "fundament": "Betonfundament",
+        "immer_eingelassen": true
+      }
     },
     {
       "id": "pp_pool",
@@ -505,17 +517,8 @@
     "umrandung": {
       "_hinweis": "Richtwerte für die Darstellung, mit echten Mustern abgleichen",
       "crystal_bianco": "#E8DFC9",
-      "earthstone_grey": "#B9BBBA",
-      "earthstone_nero": "#4A4A4C",
-      "mountain_grey": "#8A8D8F",
-      "mountain_black": "#3A3B3D",
-      "soft_sand": "#D9C9A6",
-      "baltic_light_grey": "#B4B7B8",
-      "weiss": "#F1EFE9",
-      "gelb_sand": "#E0CF9E",
-      "grau": "#A7A9AA",
-      "rosa": "#E4C3BA",
-      "terracotta": "#C77B58"
+      "earthstone_grey": "#9A9C9B",
+      "earthstone_nero": "#4A4A4C"
     },
     "profil": {
       "anthrazit": "#3B3F43",
@@ -551,7 +554,21 @@
       "weiss": "#FFFFFF",
       "rgb": "#59D3FF"
     },
-    "_wasser_hinweis": "Wasserfarbe (wasser_hex) ist ein Richtwert aus qualitativen Aussagen in Ratgeber-/Händlerseiten (Recherche 2026-11-15), keine Messwerte: Blau = kräftiges klassisches Poolblau, Sand/Beige = helles, karibisches Türkis, Grau = neutraleres, weniger kräftiges Graublau. Bitte mit echten Fotos abgleichen."
+    "_wasser_hinweis": "Wasserfarbe (wasser_hex) ist ein Richtwert aus qualitativen Aussagen in Ratgeber-/Händlerseiten (Recherche 2026-11-15), keine Messwerte: Blau = kräftiges klassisches Poolblau, Sand/Beige = helles, karibisches Türkis, Grau = neutraleres, weniger kräftiges Graublau. Bitte mit echten Fotos abgleichen.",
+    "wpc": {
+      "grau": {
+        "name": "Grau",
+        "hex": "#77736C"
+      },
+      "anthrazit": {
+        "name": "Anthrazit",
+        "hex": "#3E3E3C"
+      },
+      "braun": {
+        "name": "Braun",
+        "hex": "#6A4A32"
+      }
+    }
   },
   "treppen": {
     "seitliche_treppe": {
@@ -604,54 +621,61 @@
     },
     "edelstahlleiter_v2a": {
       "name": "Edelstahl-Einstiegsleiter V2A",
-      "beschreibung": "Einhängeleiter"
+      "beschreibung": "Edelstahlleiter in Treppenform (Weitholm), mittig an der Schmalseite"
     },
     "tiefbeckenleiter_v2a": {
       "name": "Tiefbeckenleiter V2A Weitholm",
-      "beschreibung": "Einhängeleiter für Tiefbecken"
+      "beschreibung": "Edelstahlleiter in Treppenform (Weitholm), mittig an der Schmalseite"
     },
     "edelstahlleiter": {
       "name": "Edelstahl-Einstiegsleiter",
-      "beschreibung": "Einhängeleiter"
+      "beschreibung": "Edelstahlleiter in Treppenform (Weitholm), mittig an der Schmalseite"
     },
     "_richtwerte": {
       "_hinweis": "Richtwerte für das 3D-Modell, nicht aus den Datenblättern. Vom Auftraggeber am 2026-11-15 bestätigt.",
       "stufenhoehe_m": 0.25,
       "stufentiefe_m": 0.3,
       "stufenanzahl_bei_1_5m_tiefe": 4,
-      "seitliche_treppe_breite_m": 1.5,
+      "seitliche_treppe_breite_m": 0.75,
       "ecktreppe_schenkel_m": 1.5,
       "sitzstufe_sitzbank": {
         "hoehe_unter_wasserspiegel_m": 0.4,
-        "tiefe_m": 0.45
+        "tiefe_m": 0.45,
+        "auf_stufe": 2
       },
       "stufen_volle_breite": {
         "breite": "Beckenbreite",
         "stufen": "3 bis 4"
-      }
+      },
+      "leiter": {
+        "breite_m": 0.5,
+        "stufe_tiefe_m": 0.1,
+        "_hinweis": "Treppenform wie Weitholm-Leiter; Maße Richtwerte, Bild der Leiter fehlt noch"
+      },
+      "_hinweis_2": "Seitliche Treppe 70–75 cm breit; Sitzbank auf Höhe der 2. Stufe (Besprechung mit dem Chef, 2026-12-04, PP-Datenblatt S. 3)."
     }
   },
   "umrandungen": [
     {
       "id": "trendline_keramik",
-      "name": "Trendline Keramikstein (Trend Pool)",
+      "name": "Beckenrandsteine",
       "material": "Keramik, Rutschhemmklasse R11",
       "staerke_cm": 2,
       "farben": [
         {
           "id": "crystal_bianco",
-          "name": "Crystal Bianco",
-          "farbton": "sand"
+          "name": "Sand",
+          "datenblatt": "Crystal Bianco"
         },
         {
           "id": "earthstone_grey",
-          "name": "Earthstone Grey",
-          "farbton": "hellgrau"
+          "name": "Mittelgrau",
+          "datenblatt": "Earthstone Grey (im Datenblatt „hellgrau“)"
         },
         {
           "id": "earthstone_nero",
-          "name": "Earthstone Nero",
-          "farbton": "dunkelgrau"
+          "name": "Anthrazit",
+          "datenblatt": "Earthstone Nero (im Datenblatt „dunkelgrau“)"
         }
       ],
       "steine": [
@@ -725,326 +749,9 @@
         ]
       ],
       "einzelsteine": true,
-      "bedingungen": {
-        "nicht_fuer_formen": [
-          "rund"
-        ],
-        "grund_form": "Rundpools haben im Konfigurator keine Umrandung."
-      }
-    },
-    {
-      "id": "scandiroc_naturstein",
-      "name": "ScandiRoc Naturstein (Granit)",
-      "material": "Granit",
-      "profil": "flach, Innenseite abgerundet",
-      "masse_mm": {
-        "laenge": 600,
-        "breite": 300,
-        "hoehe": 30
-      },
-      "farben": [
-        {
-          "id": "mountain_grey",
-          "name": "Mountain Grey"
-        },
-        {
-          "id": "mountain_black",
-          "name": "Mountain Black"
-        },
-        {
-          "id": "soft_sand",
-          "name": "Soft Sand"
-        },
-        {
-          "id": "baltic_light_grey",
-          "name": "Baltic Light Grey"
-        }
-      ],
-      "steine": [
-        "normalstein",
-        "radienstein",
-        "eckstein_90"
-      ],
-      "sets_fuer_beckenmasse": [
-        [
-          5.0,
-          3.0
-        ],
-        [
-          6.0,
-          3.0
-        ],
-        [
-          7.0,
-          3.5
-        ],
-        [
-          8.0,
-          4.0
-        ]
-      ],
-      "einzelsteine": true,
-      "hinweis": "Naturstein: leichte Farb- und Maßabweichungen normal",
-      "bedingungen": {
-        "nicht_fuer_formen": [
-          "rund"
-        ],
-        "grund_form": "Rundpools haben im Konfigurator keine Umrandung."
-      }
-    },
-    {
-      "id": "bordo_toro",
-      "name": "Bordo Toro (Carobbio), sandgestrahlt",
-      "material": "Zement-Marmor-Mischung, frostsicher",
-      "profil": "flach, Innenseite abgerundet",
-      "masse_mm": {
-        "laenge": 500,
-        "breite": 300,
-        "hoehe": 45
-      },
-      "farben": [
-        "weiss",
-        "gelb_sand",
-        "grau",
-        "rosa",
-        "terracotta"
-      ],
-      "steine": [
-        {
-          "typ": "normalstein",
-          "masse_cm": [
-            50,
-            30
-          ]
-        },
-        {
-          "typ": "aussenecke_90",
-          "masse_cm": [
-            40,
-            40
-          ]
-        },
-        {
-          "typ": "radienstein",
-          "masse_cm": "nach Angabe"
-        },
-        {
-          "typ": "innenecke_270",
-          "masse_cm": [
-            38,
-            38
-          ]
-        }
-      ],
-      "sets_fuer_beckenmasse": [
-        [
-          5.0,
-          3.0
-        ],
-        [
-          6.0,
-          3.0
-        ],
-        [
-          7.0,
-          3.5
-        ],
-        [
-          8.0,
-          4.0
-        ]
-      ],
-      "treppenanlagen": [
-        {
-          "innenbreite": 2.0,
-          "radius": 1.0
-        },
-        {
-          "innenbreite": 2.5,
-          "radius": 1.25
-        },
-        {
-          "innenbreite": 3.0,
-          "radius": 1.5
-        }
-      ],
-      "einzelsteine": true,
-      "einzelsteine_farbe": "Weiß, andere Farben auf Anfrage",
-      "bedingungen": {
-        "nicht_fuer_formen": [
-          "rund"
-        ],
-        "grund_form": "Rundpools haben im Konfigurator keine Umrandung."
-      }
-    },
-    {
-      "id": "bordo_standard",
-      "name": "Bordo Standard (Carobbio), sandgestrahlt",
-      "material": "Zement-Marmor-Mischung, frostsicher",
-      "profil": "mit Schwallkante",
-      "masse_mm": {
-        "laenge": 600,
-        "breite": 335,
-        "hoehe_hinten": 30,
-        "hoehe_schwallkante": 65,
-        "ueberstand_kante": 20
-      },
-      "farben": [
-        "weiss",
-        "gelb_sand",
-        "grau",
-        "rosa",
-        "terracotta"
-      ],
-      "steine": [
-        {
-          "typ": "normalstein",
-          "masse_cm": [
-            60,
-            33.5
-          ]
-        },
-        {
-          "typ": "aussenecke_90",
-          "masse_cm": [
-            39,
-            39
-          ]
-        },
-        {
-          "typ": "radienstein",
-          "masse_cm": "nach Angabe"
-        },
-        {
-          "typ": "innenecke_270",
-          "masse_cm": [
-            37,
-            37
-          ]
-        }
-      ],
-      "sets_fuer_beckenmasse": [
-        [
-          5.0,
-          3.0
-        ],
-        [
-          6.0,
-          3.0
-        ],
-        [
-          7.0,
-          3.5
-        ],
-        [
-          8.0,
-          4.0
-        ]
-      ],
-      "treppenanlagen": [
-        {
-          "innenbreite": 2.0,
-          "radius": 1.0
-        },
-        {
-          "innenbreite": 2.5,
-          "radius": 1.25
-        },
-        {
-          "innenbreite": 3.0,
-          "radius": 1.5
-        }
-      ],
-      "einzelsteine": true,
-      "einzelsteine_farbe": "Weiß, andere Farben auf Anfrage",
-      "bedingungen": {
-        "nicht_fuer_formen": [
-          "rund"
-        ],
-        "grund_form": "Rundpools haben im Konfigurator keine Umrandung."
-      }
-    },
-    {
-      "id": "bordo_expo",
-      "name": "Bordo Expo (Carobbio)",
-      "material": "Zement-Marmor-Mischung (80 % Marmor), grobporig, frostsicher",
-      "profil": "mit Schwallkante",
-      "masse_mm": {
-        "laenge": 600,
-        "breite": 335,
-        "hoehe_hinten": 30,
-        "hoehe_schwallkante": 65,
-        "ueberstand_kante": 20
-      },
-      "farben": [
-        "weiss"
-      ],
-      "steine": [
-        {
-          "typ": "normalstein",
-          "masse_cm": [
-            60,
-            31
-          ]
-        },
-        {
-          "typ": "aussenecke_90",
-          "masse_cm": [
-            39,
-            39
-          ]
-        },
-        {
-          "typ": "radienstein",
-          "masse_cm": "nach Angabe"
-        },
-        {
-          "typ": "innenecke_270",
-          "masse_cm": [
-            37,
-            37
-          ]
-        }
-      ],
-      "sets_fuer_beckenmasse": [
-        [
-          5.0,
-          3.0
-        ],
-        [
-          6.0,
-          3.0
-        ],
-        [
-          7.0,
-          3.5
-        ],
-        [
-          8.0,
-          4.0
-        ]
-      ],
-      "treppenanlagen": [
-        {
-          "innenbreite": 2.0,
-          "radius": 1.0
-        },
-        {
-          "innenbreite": 2.5,
-          "radius": 1.25
-        },
-        {
-          "innenbreite": 3.0,
-          "radius": 1.5
-        }
-      ],
-      "einzelsteine": true,
-      "bedingungen": {
-        "nicht_fuer_formen": [
-          "rund"
-        ],
-        "grund_form": "Rundpools haben im Konfigurator keine Umrandung."
-      }
+      "hersteller_name_intern": "Trendline Keramikstein (Trend Pool)",
+      "standard_farbe": "earthstone_grey",
+      "_hinweis": "Pool wird immer mit Beckenrandsteinen dargestellt; nur die Farbe ist wählbar (Besprechung mit dem Chef, 2026-12-04)."
     }
   ],
   "ueberdachungen": [
@@ -1088,49 +795,14 @@
           "rechteck"
         ],
         "grund_form": "Überdachungen gibt es im Konfigurator nur für Rechteckpools."
-      }
-    },
-    {
-      "id": "azure_flat_compact_individuell",
-      "name": "Azure Flat Compact – individuell",
-      "typ": "teleskopisch, Schienen beidseitig",
-      "scheiben": "3 mm Polycarbonat",
-      "groessen": "individuell in Breite und Länge",
-      "merkmale": [
-        "Seitliche verschiebbare Einstiegstür",
-        "Schließsystem mit zwei Schlüsseln",
-        "Montage vor Ort optional"
+      },
+      "elemente_je_groesse": [
+        5,
+        6,
+        7
       ],
-      "bedingungen": {
-        "nur_formen": [
-          "rechteck"
-        ],
-        "grund_form": "Überdachungen gibt es im Konfigurator nur für Rechteckpools."
-      }
-    },
-    {
-      "id": "azure_flat_compact_vormontiert",
-      "name": "Azure Flat Compact – vormontiert",
-      "typ": "teleskopisch, Schienen beidseitig",
-      "scheiben": "3 mm Polycarbonat",
-      "groessen": "7 Modellgrößen",
-      "offen": true,
-      "merkmale": [
-        "Seitliche verschiebbare Einstiegstür",
-        "Schließsystem mit zwei Schlüsseln",
-        "Zusammengebaut geliefert",
-        "Beide Stirnseiten abnehmbar",
-        "Belastbarkeit 80 kg/m²",
-        "Laufschienenverlängerung anpassbar",
-        "Montage vor Ort optional"
-      ],
-      "bedingungen": {
-        "nur_formen": [
-          "rechteck"
-        ],
-        "grund_form": "Überdachungen gibt es im Konfigurator nur für Rechteckpools.",
-        "grund_offen": "Die Größen dieser Überdachung fehlen noch (Herstellerangabe fehlt)."
-      }
+      "_hinweis_elemente": "Modulanzahl aus den Kundenfotos (ca. 6 × 3 m, 5 Module à ca. 1,3 m) abgeleitet – bitte bestätigen.",
+      "querschnitt": "bogen"
     },
     {
       "id": "parade_high",
@@ -1170,16 +842,13 @@
           "rechteck"
         ],
         "grund_form": "Überdachungen gibt es im Konfigurator nur für Rechteckpools."
-      }
+      },
+      "querschnitt": "bogen_mit_seitenwand"
     },
     {
       "id": "parade_low",
       "name": "Parade Low",
       "typ": "teleskopisch, Schiene nur auf einer Seite, besonders flach",
-      "profilfarben": [
-        "silber",
-        "anthrazit"
-      ],
       "scheiben": "4 mm Polycarbonat, klar",
       "elemente": 4,
       "schienenseite": [
@@ -1218,38 +887,15 @@
           "rechteck"
         ],
         "grund_form": "Überdachungen gibt es im Konfigurator nur für Rechteckpools."
-      }
-    },
-    {
-      "id": "elegant_neo",
-      "name": "Elegant Neo mit Topausstattung",
-      "typ": "teleskopisch, besonders flach",
-      "max_hoehe": 0.59,
-      "scheiben": "4 mm Polycarbonat (hageltestet)",
-      "elemente": "3–5 je nach Größe",
-      "groessen": "unbekannt",
-      "offen": true,
-      "merkmale": [
-        "Lieferung komplett vormontiert",
-        "Hochklappbares Abschlussprofil zur Belüftung (AirFresh)",
-        "Abschließbar",
-        "Laufschienenverlängerung inklusive",
-        "Laufrollen mit Niosta-Kugellager",
-        "Montage optional"
-      ],
-      "bedingungen": {
-        "nur_formen": [
-          "rechteck"
-        ],
-        "grund_form": "Überdachungen gibt es im Konfigurator nur für Rechteckpools.",
-        "grund_offen": "Die Größen dieser Überdachung fehlen noch (Herstellerangabe fehlt)."
-      }
+      },
+      "profilfarbe": "anthrazit",
+      "querschnitt": "flach_mit_schraegen"
     }
   ],
   "abdeckungen": [
     {
       "id": "safty_individual",
-      "name": "Poolabdeckung Safty individual",
+      "name": "Safety Individual",
       "typ": "Rollabdeckung mit Aluprofilen (Ø 44 mm) und PVC-Gewebe",
       "farbe": "grau",
       "bedienung": "Aufrollen mit Handkurbel, Abrollen mit Zuggurt",
@@ -1295,16 +941,18 @@
           ]
         }
       ],
-      "optionen": [
-        "windhebeschutz"
-      ],
+      "optionen": [],
       "bedingungen": {
         "nur_formen": [
-          "rechteck"
+          "rechteck",
+          "oval"
         ],
-        "grund_form": "Diese Abdeckung gibt es im Konfigurator nur für Rechteckpools.",
+        "grund_form": "Safety Individual gibt es für Rechteck- und Ovalpools.",
         "grund_groesse": "Die Safty-Abdeckung gibt es erst ab 6 × 3 m Beckenmaß und bis 9 × 4,5 m."
-      }
+      },
+      "datenblatt_name": "Evolée",
+      "profilabstand_m": 1.0,
+      "leiterausschnitt": true
     },
     {
       "id": "waludeck_origin",
@@ -1412,7 +1060,26 @@
           2.712,
           3.051
         ]
-      }
+      },
+      "verschieberichtungen": {
+        "laengs": "längs verschiebbar (Schienen an den Längsseiten)",
+        "seitlich": "seitlich verschiebbar (Schienen an den Breitseiten)"
+      },
+      "teilung": {
+        "einteilig": "einteilig",
+        "zweiteilig": "zweiteilig"
+      },
+      "versionen_unterschied": {
+        "eco": {
+          "rahmen": "TM1",
+          "_hinweis": "niedriger, geringere Traglast"
+        },
+        "premium": {
+          "rahmen": "TM2",
+          "_hinweis": "höher, höhere Traglast"
+        }
+      },
+      "_hinweis_versionen": "Eco/Premium unterscheiden sich in Höhe und Traglast (Besprechung mit dem Chef, 2026-12-04); genaue Werte aus Katalog S. 53–63 noch übernehmen."
     },
     {
       "id": "rolltop_100",
@@ -1465,19 +1132,85 @@
         13.0,
         5.0
       ],
-      "optionen": [
-        "funkfernbedienung",
-        "bluetooth_app"
-      ],
+      "optionen": [],
       "bedingungen": {
         "nur_formen": [
-          "rechteck"
+          "rechteck",
+          "oval"
         ],
-        "grund_form": "Roll'Top ist für Rund- und Ovalpools nicht geeignet (Eckradius zu groß).",
+        "grund_form": "Roll'Top gibt es für Rechteck- und Ovalpools (beim Oval mit angepasster Form).",
         "max_laenge": 13.0,
         "max_breite": 5.0,
         "grund_groesse": "Roll'Top passt nur für Becken bis 13 × 5 m."
-      }
+      },
+      "einbau": "überflur",
+      "baender_abgerollt": 5
+    },
+    {
+      "id": "rolltop_200",
+      "name": "Roll'Top 200 (WaluRoll)",
+      "typ": "Vollautomatische Rollladenabdeckung, Überflur, mit Abdeckhaube",
+      "gestellfarben": [
+        "weiss",
+        "grau",
+        "anthrazit"
+      ],
+      "lamellen": {
+        "pvc": [
+          "hellgrau",
+          "mittelgrau",
+          "weiss",
+          "beige"
+        ],
+        "pc": [
+          "solar",
+          "solar_alu_look"
+        ],
+        "hinweis": "Laut Datenblatt Mittelgrau nicht kompatibel; vorläufig auf Wunsch wählbar, bitte klären"
+      },
+      "masse_mm": {
+        "pfosten_hoehe": 470,
+        "pfosten_breite": 210,
+        "pfosten_tiefe": 110,
+        "achshoehe": 385
+      },
+      "breite_gesamt": "Beckenbreite + 370 mm",
+      "breite_zwischen_pfosten": "Innenbreite des Beckens + 150 mm (oder maßgefertigt)",
+      "welle_durchmesser_mm": 181,
+      "lamelle_mm": [
+        60,
+        14
+      ],
+      "treppe": "Winkelausschnitt",
+      "aufrolldurchmesser_mm": {
+        "5": 378,
+        "6": 402,
+        "7": 425,
+        "8": 447,
+        "9": 468,
+        "10": 487,
+        "11": 506,
+        "12": 525,
+        "13": 542
+      },
+      "max_pool": [
+        13.0,
+        5.0
+      ],
+      "optionen": [],
+      "bedingungen": {
+        "nur_formen": [
+          "rechteck",
+          "oval"
+        ],
+        "grund_form": "Roll'Top gibt es für Rechteck- und Ovalpools (beim Oval mit angepasster Form).",
+        "max_laenge": 13.0,
+        "max_breite": 5.0,
+        "grund_groesse": "Roll'Top passt nur für Becken bis 13 × 5 m."
+      },
+      "einbau": "überflur",
+      "baender_abgerollt": 5,
+      "_hinweis": "Datenblatt/Katalog fehlt noch: Maße vorläufig wie Roll'Top 100, Welle mit Abdeckhaube dargestellt. Bitte mit Katalog prüfen."
     },
     {
       "id": "rolltop_300",
@@ -1531,14 +1264,7 @@
         13.0,
         5.0
       ],
-      "optionen": [
-        "funkfernbedienung",
-        "bluetooth_app",
-        "vormontage",
-        "winter_schutzhuelle",
-        "led_beleuchtung"
-      ],
-      "hinweis": "Fernbedienung, App und LED nicht bei Solarmodellen",
+      "optionen": [],
       "welle_durchmesser_mm": 181,
       "lamelle_mm": [
         60,
@@ -1563,9 +1289,10 @@
       "lamellen_hinweis": "Mittelgrau im Datenblatt grau hinterlegt; vorläufig wählbar, bitte klären",
       "bedingungen": {
         "nur_formen": [
-          "rechteck"
+          "rechteck",
+          "oval"
         ],
-        "grund_form": "Roll'Top ist für Rund- und Ovalpools nicht geeignet (Eckradius zu groß).",
+        "grund_form": "Roll'Top gibt es für Rechteck- und Ovalpools (beim Oval mit angepasster Form).",
         "max_laenge": 13.0,
         "max_breite": 5.0,
         "grund_groesse": "Roll'Top passt nur für Becken bis 13 × 5 m."
@@ -1575,18 +1302,41 @@
         "plus_solar",
         "plus_solar_moov"
       ],
-      "nicht_bei_solar": [
-        "funkfernbedienung",
-        "bluetooth_app",
-        "led_beleuchtung"
-      ],
-      "grund_solar": "Bei Solarmodellen nicht verfügbar.",
       "solarmodul": {
         "_hinweis": "Nach den Fotos im Walter-Datenblatt (S. 1–2): kleines dunkles Modul, bündig in die Sitzfläche eingelassen, an einem Ende der Bank. Maße sind Schätzwerte aus den Fotos.",
         "laenge_m": 0.42,
         "tiefe_anteil": 0.62,
         "abstand_ende_m": 0.12,
         "rahmen_m": 0.012
+      },
+      "einbau": "überflur",
+      "baender_abgerollt": 5,
+      "varianten_darstellung": {
+        "light": {
+          "vorn_offen": true,
+          "solar": false,
+          "schienen": false
+        },
+        "plus": {
+          "vorn_offen": false,
+          "solar": false,
+          "schienen": false
+        },
+        "light_solar": {
+          "vorn_offen": false,
+          "solar": true,
+          "schienen": false
+        },
+        "plus_solar": {
+          "vorn_offen": false,
+          "solar": true,
+          "schienen": false
+        },
+        "plus_solar_moov": {
+          "vorn_offen": false,
+          "solar": true,
+          "schienen": true
+        }
       }
     }
   ],
@@ -1596,12 +1346,6 @@
     },
     {
       "regel": "Ovalpools: Umrandung nur aus Einzel- und Radiensteinen (Radiensteine nach Angabe)."
-    },
-    {
-      "regel": "Roll'Top 100: nicht für Becken mit Eckradius ab 300 mm, also nicht für Rund- und Ovalpools."
-    },
-    {
-      "regel": "Roll'Top 300: nicht für Becken mit Eckradius über 250 mm, also nicht für Rund- und Ovalpools."
     },
     {
       "regel": "Roll'Top 100 und 300: Beckengröße max. 5 × 13 m."
@@ -1626,13 +1370,25 @@
     {
       "regel": "Premium Skimmer laut Datenblatt für Folien- und Betonbecken (alle Pools mit Folie), LED nur bei PP-Pool und Systemsteinpool.",
       "status": "bestätigt 2026-11-15"
+    },
+    {
+      "regel": "Leiter und Überdachung/Abdeckung (außer Safety Individual mit Leiterausschnitt): Die Leiter ragt hindurch und wird ausgeblendet; Hinweis anzeigen.",
+      "status": "Besprechung mit dem Chef, 2026-12-04"
+    },
+    {
+      "regel": "Roll'Top 100/200/300 und Safety Individual auch für Ovalpools (angepasste Form).",
+      "status": "Besprechung mit dem Chef, 2026-12-04"
     }
   ],
   "offene_punkte": [
-    "Elegant Neo: Größen fehlen.",
-    "Azure Flat Compact vormontiert: Die 7 Modellgrößen fehlen.",
     "Rundpool: Ist 'Hellgrau' dieselbe Folie wie 'Grau' bei den anderen Pools?",
-    "Roll'Top 100 und 300: Ist die PVC-Lamelle Mittelgrau wählbar? Beim 100 steht im Datenblatt 'nicht kompatibel', beim 300 ist sie grau hinterlegt. Vorläufig bei beiden wählbar."
+    "Roll'Top 100 und 300: Ist die PVC-Lamelle Mittelgrau wählbar? Beim 100 steht im Datenblatt 'nicht kompatibel', beim 300 ist sie grau hinterlegt. Vorläufig bei beiden wählbar.",
+    "Beckenrandsteine: Earthstone Grey heißt im Datenblatt „hellgrau“, laut Besprechung „mittelgrau“ – Bezeichnung bestätigen.",
+    "Roll'Top 200: Datenblatt/Katalog fehlt, Darstellung vorläufig wie Roll'Top 100 mit Haube.",
+    "Azure Flat Compact Boxsystem: Modulanzahl je Größe (5/6/7) aus Kundenfotos abgeleitet – bestätigen.",
+    "WaluDeck Eco/Premium: genaue Höhen und Traglasten aus Katalog S. 53–63 übernehmen.",
+    "Leiter (Weitholm): Bild fehlt, Form als Treppenleiter nachgebaut.",
+    "Rundpool: wird jetzt ebenfalls mit Beckenrandsteinen gezeigt („Pool immer mit Randsteinen“) – bestätigen."
   ],
   "zubehoer": {
     "led_weiss": {
@@ -1710,7 +1466,7 @@
     "plus": "Plus",
     "light_solar": "Light Solar",
     "plus_solar": "Plus Solar",
-    "plus_solar_moov": "Plus Solar Moov'",
+    "plus_solar_moov": "Plus Solar Move",
     "eco": "Eco",
     "premium": "Premium",
     "holz": "Holz",
@@ -1735,7 +1491,12 @@
     "rosa": "Rosa",
     "terracotta": "Terracotta",
     "glatt": "Glatt",
-    "genarbt": "Genarbt"
+    "genarbt": "Genarbt",
+    "laengs": "längs",
+    "seitlich": "seitlich",
+    "einteilig": "einteilig",
+    "zweiteilig": "zweiteilig",
+    "braun": "Braun"
   },
   "skimmer_regel": {
     "_hinweis": "Praxisregel vom Auftraggeber, Schwelle 24 m² am 2026-11-15 bestätigt.",
@@ -1761,12 +1522,31 @@
     ],
     "obere_reihe_unter_kante_m": 0.3,
     "untere_reihe_ueber_boden_m": 0.35,
-    "min_abstand_m": 0.6
+    "min_abstand_m": 0.6,
+    "anordnungen": {
+      "2_oben": "2 Düsen oben (Standard)",
+      "4_quadrat": "4 Düsen im Quadrat"
+    },
+    "standard_anordnung": "2_oben",
+    "abstand_ueber_sitzbank_m": 0.6,
+    "_hinweis_2": "Standard 2 Düsen oben, optional 4 im Quadrat; bei Leiter seitlich daneben, bei Eck-/Seitentreppe über der Sitzbank, bei durchgehender Treppe in der obersten Stufe (Besprechung mit dem Chef, 2026-12-04)."
   },
   "led_regel": {
     "_hinweis": "Keine Herstelleranga­be gefunden; Richtwert: gleichmäßig über die Wand verteilt, Mitte ca. 60 cm unter dem Wasserspiegel, Abstand zu Ecken/Treppen mind. 0,5 m.",
     "unter_wasserspiegel_m": 0.6,
     "randabstand_m": 0.5,
     "durchmesser_m": 0.17
+  },
+  "wpc_terrasse": {
+    "_hinweis": "Optionale Visualisierung (Besprechung mit dem Chef, 2026-12-04); Maße sind Richtwerte.",
+    "rahmen_breite_m": 0.3,
+    "diele_breite_m": 0.145,
+    "fuge_m": 0.006,
+    "terrasse_ueberstand_m": 1.8,
+    "farben": [
+      "grau",
+      "anthrazit",
+      "braun"
+    ]
   }
 }

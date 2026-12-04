@@ -2,7 +2,7 @@
 // Läuft komplett lokal: lädt nur ../daten/poolmaris-konfiguration.json und lib/three*.js.
 import * as THREE from 'three';
 import { OrbitControls } from './lib/OrbitControls.js';
-import { buildPool, masse, umrissPunkte, flaecheGeo, skimmerAnzahl, duesenOrte, duesenAnzahl, einstiegsBelegung, ledOrte } from './pool.js';
+import { buildPool, masse, umrissPunkte, flaecheGeo, skimmerAnzahl, duesenOrte, duesenAnzahl, einstiegsBelegung, ledOrte, wandOrte, leiterZ } from './pool.js';
 import { baueKoerper } from './koerper.js';
 import { baueUmgebungen } from './umgebung.js';
 import { wasserNormal } from './materialien.js';
@@ -14,7 +14,7 @@ import { OutputPass } from './lib/postprocessing/OutputPass.js';
 import { GARTEN_STANDARD, RICHTUNGEN, bilderHinzu, bildEntfernen, bildRichtung, gartenBilder, gartenUmgebung, gartenBoden } from './garten3d.js';
 import { FOTO_STANDARD, fotoLaden, fotoBild, fotoRechteck, fotoKamera, fotoBoden, sonnenRichtung, fotoZusammensetzen } from './foto.js';
 import { schnittPosition, schnittEbene, baueSchnittflaeche } from './schnitt.js';
-import { baueUmrandung, steinMasse } from './umrandung.js';
+import { baueUmrandung, steinMasse, baueWpc } from './umrandung.js';
 import { baueUeberdachung, waehleGroesse } from './ueberdachung.js';
 import { baueAbdeckung, saftyGroesse } from './abdeckung.js';
 import { speichereDatei, dateiname, exportiereGLB, konfigAlsText, konfigLesen } from './export.js';
@@ -235,7 +235,9 @@ let daten = null;
 const zustand = {
   poolId: 'systemsteinpool', groesseIdx: 0, farbe: 'blau', oberflaeche: 'glatt',
   einstieg: 'edelstahlleiter_v2a', seite: 'links',
-  umrandung: '', umrandungFarbe: '',
+  umrandung: 'trendline_keramik', umrandungFarbe: 'earthstone_grey', // Pool immer mit Beckenrandsteinen, nur die Farbe ist wählbar
+  wpc: false, wpcFarbe: 'grau', // optionale WPC-Terrasse um den Pool
+  duesen: '2_oben', // Einlaufdüsen: '2_oben' (Standard) oder '4_quadrat'
   led: '', ledAnzahl: 2, ledSeite: 'lang_a', ledLage: 0.5, // Beleuchtung meist an einer Seite, Lage verschiebbar
   schnitt: 'aus', schnittLage: 0.5, // 'aus' | 'quer' | 'laengs'
   premiumSkimmer: false, skimmerFarbe: 'weiss',
@@ -247,8 +249,9 @@ const zustand = {
   projekt: '', // optionaler Projektname für die Zusammenfassung (bleibt lokal)
 };
 let meldung = '';
+let leiterAus = false; // Leiter wird ausgeblendet, weil sie durch Überdachung/Abdeckung ragen würde
 let meldungKorrektur = ''; // Hinweis, wenn beim Laden Auswahl korrigiert wurde
-const szene = { pool: null, rand: null, ue: null, ab: null, sockel: null, kappe: null }; // aktuell sichtbare Gruppen
+const szene = { pool: null, rand: null, wpc: null, ue: null, ab: null, sockel: null, kappe: null }; // aktuell sichtbare Gruppen
 
 const VOLLE_BREITE = ['stufen_volle_breite', 'durchgehende_treppe', 'stufenanlage'];
 const poolDaten = () => daten.pools.find((p) => p.id === zustand.poolId);
@@ -269,12 +272,13 @@ function pruefe() {
   if (pool.oberflaechen && !pool.oberflaechen.includes(zustand.oberflaeche)) zustand.oberflaeche = pool.oberflaechen[0];
   if (![pool.einstieg.standard, ...pool.einstieg.alternativen].includes(zustand.einstieg)) zustand.einstieg = pool.einstieg.standard;
 
-  if (zustand.umrandung) {
-    const u = daten.umrandungen.find((x) => x.id === zustand.umrandung);
-    const st = umrandungStatus(u, pool, m);
-    if (!st.ok) { hinweise.push(`Umrandung entfernt: ${st.grund}`); zustand.umrandung = ''; }
-    else if (!u.farben.some((f) => (f.id || f) === zustand.umrandungFarbe)) zustand.umrandungFarbe = u.farben[0].id || u.farben[0];
+  { // Pool immer mit Beckenrandsteinen (nur eine Steinart, Farbe wählbar)
+    const u = daten.umrandungen[0];
+    zustand.umrandung = u.id;
+    if (!u.farben.some((f) => (f.id || f) === zustand.umrandungFarbe)) zustand.umrandungFarbe = u.standard_farbe ?? (u.farben[0].id || u.farben[0]);
   }
+  if (!(daten.wpc_terrasse?.farben ?? []).includes(zustand.wpcFarbe)) zustand.wpcFarbe = daten.wpc_terrasse?.farben?.[0] ?? 'grau';
+  if (!['2_oben', '4_quadrat'].includes(zustand.duesen)) zustand.duesen = '2_oben';
   const rand = zustand.umrandung ? steinMasse(daten.umrandungen.find((x) => x.id === zustand.umrandung)).b : 0;
 
   const { liste } = ledListe(daten, pool);
@@ -292,8 +296,7 @@ function pruefe() {
     const st = ueberdachungStatus(u, pool, m, rand);
     if (!st.ok) { hinweise.push(`${u.name} entfernt: ${st.grund}`); zustand.ueberdachung = ''; }
     else {
-      const pf = u.profilfarben || (u.profilfarbe ? [u.profilfarbe] : ['anthrazit']);
-      if (!pf.includes(zustand.ueProfil)) zustand.ueProfil = pf[0];
+      zustand.ueProfil = 'anthrazit'; // Profilfarbe immer anthrazit
     }
   }
   if (zustand.abdeckung) {
@@ -302,6 +305,8 @@ function pruefe() {
     if (!st.ok) { hinweise.push(`${a.name} entfernt: ${st.grund}`); zustand.abdeckung = ''; }
     else abdeckungOptionenNormalisieren(a, m);
   }
+  // Leiter ragt durch Überdachung/Abdeckung (außer Safety Individual mit Leiterausschnitt): ausblenden und Hinweis
+  leiterAus = /leiter/.test(zustand.einstieg) && (!!zustand.ueberdachung || (!!zustand.abdeckung && zustand.abdeckung !== 'safty_individual'));
   meldung = hinweise.join(' ');
   meldungKorrektur = meldung;
   return { pool, m, rand };
@@ -318,7 +323,13 @@ function abdeckungOptionenNormalisieren(a, m) {
     const erlaubt = Object.keys(a.ausfuehrungen).filter((k) => ausfuehrungStatus(a, k, m).ok);
     wahl('ausfuehrung', erlaubt);
   }
-  if (a.id === 'rolltop_100') {
+  if (a.id === 'waludeck_origin') { // Ausführung aus Verschieberichtung + Teilung
+    wahl('richtung', ['laengs', 'seitlich']); wahl('teilung', ['einteilig', 'zweiteilig']);
+    let aus = { laengs: { einteilig: 'A', zweiteilig: 'B' }, seitlich: { einteilig: 'C', zweiteilig: 'D' } }[o.richtung][o.teilung];
+    if (!ausfuehrungStatus(a, aus, m).ok) { o.richtung = 'laengs'; aus = o.teilung === 'zweiteilig' ? 'B' : 'A'; }
+    o.ausfuehrung = aus;
+  }
+  if (a.id === 'rolltop_100' || a.id === 'rolltop_200') {
     wahl('gestell', a.gestellfarben);
     wahl('lamellen', [...a.lamellen.pvc, ...a.lamellen.pc]);
   }
@@ -327,7 +338,7 @@ function abdeckungOptionenNormalisieren(a, m) {
     wahl('verkleidung', a.verkleidungsfarben);
     wahl('stuetzen', a.stuetzenfarben);
     wahl('lamellen', [...a.lamellen.pvc, ...a.lamellen.pc]);
-    if (a.solar_varianten.includes(o.variante)) a.nicht_bei_solar.forEach((k) => { o.opt[k] = false; });
+
   }
 }
 
@@ -362,7 +373,7 @@ function neuBauen(kameraZuruecksetzen = false, panelNeuZeichnen = true) {
     duesenRegel: daten.einlaufduesen_regel, ledRegel: daten.led_regel,
     pool, groesse: g, wandHex, rauigkeit: istPP ? (zustand.oberflaeche === 'genarbt' ? 0.9 : 0.3) : 0.55,
     einstieg: zustand.einstieg, seite: zustand.seite, richtwerte: daten.treppen._richtwerte,
-    einbauHex: daten.farben_3d.einbauteile.weiss.hex, mitRand: !zustand.umrandung,
+    einbauHex: daten.farben_3d.einbauteile.weiss.hex, mitRand: false, duesen: zustand.duesen, leiterAusblenden: leiterAus,
     skimmerAnzahl: skimmerAnzahl(m, daten.skimmer_regel),
     // Premium Skimmer: Wasser 5,5 cm unter der Kante (Datenblatt); Standard-Skimmer sitzt tiefer
     wasserstand: ws, wasserHex,
@@ -370,10 +381,11 @@ function neuBauen(kameraZuruecksetzen = false, panelNeuZeichnen = true) {
     led: led ? { hex: daten.farben_3d.led[led.farbe], anzahl: zustand.ledAnzahl, seite: zustand.ledSeite, lage: zustand.ledLage } : null,
   }));
 
-  if (zustand.umrandung) {
+  {
     const u = daten.umrandungen.find((x) => x.id === zustand.umrandung);
-    ersetze('rand', baueUmrandung(pool, g, u, hexVon(zustand.umrandungFarbe)).group);
-  } else ersetze('rand', null);
+    ersetze('rand', baueUmrandung(pool, g, u, hexVon(zustand.umrandungFarbe), wandOrte(m, skimmerAnzahl(m, daten.skimmer_regel)).skimmer).group);
+    ersetze('wpc', zustand.wpc ? baueWpc(m, daten.wpc_terrasse, rand, daten.farben_3d.wpc[zustand.wpcFarbe].hex) : null);
+  }
   const frei = zustand.umgebung === 'frei', foto = zustand.umgebung === 'foto';
   // Welt: im Foto-Modus an die gewählte Stelle verschieben und drehen, sonst im Ursprung
   if (foto) { welt.position.set(zustand.foto.x, 0, zustand.foto.z); welt.rotation.y = THREE.MathUtils.degToRad(zustand.foto.drehung); }
@@ -390,12 +402,12 @@ function neuBauen(kameraZuruecksetzen = false, panelNeuZeichnen = true) {
   if (zustand.ueberdachung) {
     const u = daten.ueberdachungen.find((x) => x.id === zustand.ueberdachung);
     const gr = waehleGroesse(u, m, rand).groesse;
-    ersetze('ue', baueUeberdachung(u, gr, { profilHex: hexVon(zustand.ueProfil), schiene: zustand.ueSchiene, oeffnung: zustand.ueOeffnung }));
+    ersetze('ue', baueUeberdachung(u, gr, { profilHex: hexVon('anthrazit'), schiene: zustand.ueSchiene, oeffnung: zustand.ueOeffnung, elemente: u.elemente_je_groesse?.[gr.idx] }));
   } else ersetze('ue', null);
 
   if (zustand.abdeckung) {
     const a = daten.abdeckungen.find((x) => x.id === zustand.abdeckung);
-    const o = { ...zustand.ab, oeffnung: zustand.abOeffnung, solar: !!a.solar_varianten?.includes(zustand.ab.variante), led: !!zustand.ab.opt?.led_beleuchtung };
+    const o = { ...zustand.ab, oeffnung: zustand.abOeffnung, leiterZ: /leiter/.test(zustand.einstieg) ? leiterZ(m, zustand.seite) : undefined };
     ersetze('ab', baueAbdeckung(a, m, rand || 0.12, o, {
       terrasse: daten.farben_3d.terrasse, lamellen: Object.fromEntries(Object.entries(daten.farben_3d.lamellen)),
       profil: daten.farben_3d.profil, verkleidung_bank: daten.farben_3d.verkleidung_bank,
@@ -442,7 +454,7 @@ function technikAussen(pool, m, ws, led) {
   const bel = einstiegsBelegung(m, zustand.einstieg, zustand.seite, daten.treppen._richtwerte), lr = daten.led_regel;
   return {
     skimmerAnzahl: skimmerAnzahl(m, daten.skimmer_regel), ws, led: !!led, ledTiefe: lr.unter_wasserspiegel_m,
-    duesen: duesenOrte(m, duesenAnzahl(pool, m, daten.einlaufduesen_regel), bel, daten.einlaufduesen_regel),
+    duesen: duesenOrte(m, zustand.duesen, bel, daten.einlaufduesen_regel, daten.treppen._richtwerte),
     ledOrte: led ? ledOrte(m, zustand.ledSeite, zustand.ledLage, zustand.ledAnzahl, { xVon: -m.L / 2 + (m.form === 'oval' ? m.B / 2 : 0) + bel.tiefe + 0.3 }, lr.randabstand_m) : [],
   };
 }
@@ -585,19 +597,18 @@ function zeichnePanel() {
     hinweis(daten.treppen[zustand.einstieg].beschreibung + (pool.einstieg.hinweis ? ` – ${pool.einstieg.hinweis}` : '')),
     !istLeiter || m.form === 'rechteck' ? auswahl('Position an der Schmalseite', [{ wert: 'links', text: 'Links' }, { wert: 'rechts', text: 'Rechts' }], zustand.seite, (v) => setze('seite', v)) : ''));
 
-  // --- Umrandung ---
-  const uOpt = daten.umrandungen.map((u) => { const st = umrandungStatus(u, pool, m); return { wert: u.id, text: u.name, ok: st.ok, grund: st.grund }; });
-  const uGew = daten.umrandungen.find((u) => u.id === zustand.umrandung);
-  root.append(abschnitt(['Umrandung', uGew ? uGew.name : 'Ohne Umrandung'],
-    auswahl('Beckenrandsteine', [{ wert: '', text: 'Ohne Umrandung (schlichte Kante)' }, ...uOpt], zustand.umrandung, (v) => {
-      zustand.umrandung = v;
-      if (v) { const u = daten.umrandungen.find((x) => x.id === v); zustand.umrandungFarbe = u.farben[0].id || u.farben[0]; }
-      neuBauen();
-    }),
-    uGew ? [
-      farbknoepfe(uGew.farben.map((f) => f.id || f), zustand.umrandungFarbe, hexVon, (id) => setze('umrandungFarbe', id), (id) => uGew.farben.find((f) => (f.id || f) === id).name || name(id)),
-      hinweis(`${uGew.material}. Stein ${komma(steinMasse(uGew).l * 100)} × ${komma(steinMasse(uGew).b * 100)} cm.${pool.form === 'oval' ? ' Beim Ovalpool werden Radiensteine nach Angabe gefertigt.' : ''}`),
-    ] : ''));
+  // --- Beckenrand (immer Randsteine, nur Farbe) + optionale WPC-Terrasse ---
+  const uGew = daten.umrandungen[0];
+  const steinName = (id) => uGew.farben.find((f) => (f.id || f) === id)?.name || name(id);
+  const wpcD = daten.wpc_terrasse;
+  root.append(abschnitt(['Beckenrand', `Randsteine ${steinName(zustand.umrandungFarbe).toLowerCase()}${zustand.wpc ? ' · WPC-Terrasse' : ''}`],
+    el('label', { textContent: 'Farbe der Beckenrandsteine' }),
+    farbknoepfe(uGew.farben.map((f) => f.id || f), zustand.umrandungFarbe, hexVon, (id) => setze('umrandungFarbe', id), steinName),
+    hinweis(`${uGew.material}. Stein ${komma(steinMasse(uGew).l * 100)} × ${komma(steinMasse(uGew).b * 100)} cm, bündig verlegt.${pool.form !== 'rechteck' ? ' Bei runden Formen mit Radiensteinen.' : ''}`),
+    wpcD ? [schalter('WPC-Terrasse um den Pool', zustand.wpc, (v) => setze('wpc', v)),
+      zustand.wpc ? [el('label', { textContent: 'Farbe der WPC-Dielen' }),
+        farbknoepfe(wpcD.farben, zustand.wpcFarbe, (id) => daten.farben_3d.wpc[id].hex, (id) => setze('wpcFarbe', id), (id) => daten.farben_3d.wpc[id].name),
+        hinweis(`Direkt am Pool ein Rahmen von ca. ${komma(wpcD.rahmen_breite_m * 100)} cm (Dielen ringsum, Ecken auf Gehrung), außen die Terrasse mit Dielen in Längsrichtung.`)] : ''] : ''));
 
   // --- Zubehör ---
   const { liste: leds, grundNicht } = ledListe(daten, pool);
@@ -612,6 +623,7 @@ function zeichnePanel() {
           regler('Lage entlang der Wand', zustand.ledLage, 0.1, 0.9, 0.05, (v, fertig) => { zustand.ledLage = v; neuBauen(false, fertig); })] : '']
       : [el('label', { textContent: 'Beleuchtung' }), el('select', { disabled: true }, new Option('Nicht verfügbar')), el('ul', { className: 'gruende' }, el('li', { textContent: grundNicht }))],
     hinweis(`${skimmerAnzahl(m, daten.skimmer_regel)} Skimmer, ${daten.skimmer_regel.position}.${skimmerAnzahl(m, daten.skimmer_regel) === 2 ? ' ' + daten.skimmer_regel.anzeige : ''}`),
+    auswahl('Einlaufdüsen', Object.entries(daten.einlaufduesen_regel.anordnungen ?? { '2_oben': '2 Düsen oben' }).map(([wert, text]) => ({ wert, text })), zustand.duesen, (v) => setze('duesen', v)),
     schalter('poolmaris Premium Skimmer (fast unsichtbare Öffnung)', zustand.premiumSkimmer, (v) => setze('premiumSkimmer', v), sk.ok, sk.grund),
     zustand.premiumSkimmer ? [el('label', { textContent: 'Farbe Einschub / Deckel' }),
       farbknoepfe(skz.einschub_deckel_farben, zustand.skimmerFarbe, hexVon, (id) => setze('skimmerFarbe', id))] : ''));
@@ -623,12 +635,11 @@ function zeichnePanel() {
   if (ueGew) {
     const gr = waehleGroesse(ueGew, m, rand);
     ueBlock.push(hinweis(`${gr.individuell ? 'Individuell gefertigt: ' : 'Gewählte Größe: '}${komma(gr.groesse.L)} × ${komma(gr.groesse.B)} m, Höhe ${komma(gr.groesse.h)} m. ${ueGew.scheiben || ''}`));
-    const pf = ueGew.profilfarben || (ueGew.profilfarbe ? [ueGew.profilfarbe] : []);
-    if (pf.length > 1) ueBlock.push(el('label', { textContent: 'Profilfarbe' }), farbknoepfe(pf, zustand.ueProfil, hexVon, (id) => setze('ueProfil', id)));
-    else if (pf.length === 1) ueBlock.push(hinweis(`Profilfarbe: ${name(pf[0])}`));
+    ueBlock.push(hinweis('Profilfarbe: Anthrazit.'));
     if (ueGew.schienenseite) ueBlock.push(auswahl('Schiene', ueGew.schienenseite.map((s) => ({ wert: s, text: name(s) })), zustand.ueSchiene, (v) => setze('ueSchiene', v)));
     ueBlock.push(regler('Öffnung der Überdachung', zustand.ueOeffnung, 0, 1, 0.02, (v, fertig) => { zustand.ueOeffnung = v; neuBauen(false, fertig); }));
   }
+  if (leiterAus) (zustand.ueberdachung ? ueBlock : []).push(hinweis('Die Leiter würde durch die Überdachung ragen und ist deshalb ausgeblendet (sie wird beim Schließen abgenommen). Alternative: eine Treppe als Einstieg.'));
   root.append(abschnitt(['Überdachung', ueGew ? ueGew.name : 'Keine'], ueBlock));
 
   // --- Abdeckung ---
@@ -637,13 +648,15 @@ function zeichnePanel() {
   const abBlock = [auswahl('Abdeckung', [{ wert: '', text: 'Keine' }, ...abOpt], zustand.abdeckung, (v) => { zustand.abdeckung = v; zustand.ab = {}; neuBauen(); })];
   if (aGew) {
     abBlock.push(...abdeckungOptionen(aGew, m));
+    if (leiterAus && !zustand.ueberdachung) abBlock.push(hinweis('Die Leiter würde durch die Abdeckung ragen und ist deshalb ausgeblendet (sie wird beim Schließen abgenommen). Alternative: Treppe oder Safety Individual mit Leiterausschnitt.'));
+    if (aGew.id === 'safty_individual' && /leiter/.test(zustand.einstieg)) abBlock.push(hinweis('Mit Leiter: Abdeckung mit Leiterausschnitt.'));
     abBlock.push(regler(aGew.id === 'waludeck_origin' ? 'Terrasse verschieben' : 'Öffnung der Abdeckung', zustand.abOeffnung, 0, 1, 0.02, (v, fertig) => { zustand.abOeffnung = v; neuBauen(false, fertig); }));
   }
   root.append(abschnitt(['Abdeckung', aGew ? aGew.name : 'Keine'], abBlock));
 
   // --- Garten & Ansicht ---
-  root.append(abschnitt(['Garten & Ansicht', { rasen: 'Rasen (Garten)', frei: 'Freies 3D-Modell', ki: 'KI-Garten aus Fotos', garten3d: 'Kundengarten 3D', foto: 'Fotomontage' }[zustand.umgebung]],
-    auswahl('Umgebung', [{ wert: 'rasen', text: 'Rasen (Garten)' }, { wert: 'frei', text: 'Freies 3D-Modell (ohne Rasen)' }, { wert: 'garten3d', text: 'Kundengarten 3D (Fotos, zum Umschauen)' }, { wert: 'foto', text: 'Fotomontage (ein Foto, feste Ansicht)' }], zustand.umgebung, (v) => {
+  root.append(abschnitt(['Garten & Ansicht', { rasen: 'Rasen', frei: 'Freies 3D-Modell', ki: 'KI-Garten aus Fotos', garten3d: 'Kundengarten 3D', foto: 'Fotomontage' }[zustand.umgebung]],
+    auswahl('Umgebung', [{ wert: 'rasen', text: 'Rasen' }, { wert: 'frei', text: 'Freies 3D-Modell (ohne Rasen)' }, { wert: 'garten3d', text: 'Kundengarten 3D (Fotos, zum Umschauen)' }, { wert: 'foto', text: 'Fotomontage (ein Foto, feste Ansicht)' }], zustand.umgebung, (v) => {
       const vorher = zustand.umgebung; zustand.umgebung = v; if (v !== 'frei') zustand.schnitt = 'aus';
       neuBauen(vorher === 'foto' && v !== 'foto'); groesseAnpassen();
       if (v === 'foto' && !fotoBild()) $('foto-datei').click(); // gleich nach dem Foto fragen
@@ -818,11 +831,13 @@ function abdeckungOptionen(a, m) {
     aus.push(hinweis(`Gewählte Größe: innen ${komma(gr.innen[0])} × ${komma(gr.innen[1])} m, außen ${komma(gr.aussen[0])} × ${komma(gr.aussen[1])} m. Farbe: ${name(a.farbe)}.`));
   }
   if (a.id === 'waludeck_origin') {
-    aus.push(sel('Version', 'version', a.versionen),
-      sel('Ausführung', 'ausfuehrung', Object.keys(a.ausfuehrungen), (k) => a.ausfuehrungen[k], (k) => ausfuehrungStatus(a, k, m)),
+    aus.push(sel('Version', 'version', a.versionen, (k) => `${name(k)} – ${a.versions_unterschied?.[k]?._hinweis ?? a.versionen_unterschied?.[k]?._hinweis ?? ''}`),
+      sel('Verschieberichtung', 'richtung', ['laengs', 'seitlich'], (k) => a.verschieberichtungen?.[k] ?? name(k), (k) => ausfuehrungStatus(a, k === 'laengs' ? 'A' : 'C', m)),
+      sel('Teilung', 'teilung', ['einteilig', 'zweiteilig']),
       sel('Verkleidung (frei wählbar)', 'verkleidung', a.verkleidungen));
   }
-  if (a.id === 'rolltop_100') {
+  if (a.id === 'rolltop_100' || a.id === 'rolltop_200') {
+    if (a._hinweis) aus.push(hinweis(a._hinweis));
     aus.push(el('label', { textContent: 'Gestellfarbe' }), farbknoepfe(a.gestellfarben, o.gestell, hexVon, (id) => { o.gestell = id; neuBauen(); }),
       el('label', { textContent: 'Lamellen' }), farbknoepfe([...a.lamellen.pvc, ...a.lamellen.pc], o.lamellen, hexVon, (id) => { o.lamellen = id; neuBauen(); }));
   }
@@ -832,11 +847,7 @@ function abdeckungOptionen(a, m) {
       el('label', { textContent: 'Stützen' }), farbknoepfe(a.stuetzenfarben, o.stuetzen, hexVon, (id) => { o.stuetzen = id; neuBauen(); }),
       el('label', { textContent: 'Lamellen' }), farbknoepfe([...a.lamellen.pvc, ...a.lamellen.pc], o.lamellen, hexVon, (id) => { o.lamellen = id; neuBauen(); }));
   }
-  const solar = a.solar_varianten?.includes(o.variante);
-  a.optionen.forEach((id) => {
-    const gesperrt = solar && a.nicht_bei_solar?.includes(id);
-    aus.push(box(id, name(id), !gesperrt, gesperrt ? a.grund_solar : ''));
-  });
+  (a.optionen ?? []).forEach((id) => aus.push(box(id, name(id))));
   return aus;
 }
 
@@ -902,24 +913,23 @@ function sammleAuswahl() {
     [istPP ? 'Plattenfarbe' : 'Folienfarbe', farbTab[zustand.farbe].name], ['Oberfläche', istPP ? name(zustand.oberflaeche) : '']]);
 
   const leiter = /leiter/.test(zustand.einstieg);
-  A('Einstieg', [['Art', daten.treppen[zustand.einstieg].name], ['Position an der Schmalseite', !leiter || m.form === 'rechteck' ? name(zustand.seite) : '']]);
+  A('Einstieg', [['Art', daten.treppen[zustand.einstieg].name + (leiterAus ? ' (bei geschlossener Überdachung/Abdeckung abgenommen)' : '')], ['Position an der Schmalseite', !leiter || m.form === 'rechteck' ? name(zustand.seite) : '']]);
 
-  A('Umrandung', uGew
-    ? [['Beckenrandsteine', uGew.name], ['Material', uGew.material], ['Farbe', uGew.farben.find((f) => (f.id || f) === zustand.umrandungFarbe)?.name || name(zustand.umrandungFarbe)],
-      ['Steinmaß', `${komma(steinMasse(uGew).l * 100)} × ${komma(steinMasse(uGew).b * 100)} cm`]]
-    : [['Beckenrandsteine', 'Ohne Umrandung (schlichte Kante)']]);
+  A('Beckenrand', [['Beckenrandsteine', uGew.farben.find((f) => (f.id || f) === zustand.umrandungFarbe)?.name || name(zustand.umrandungFarbe)], ['Material', uGew.material],
+    ['Steinmaß', `${komma(steinMasse(uGew).l * 100)} × ${komma(steinMasse(uGew).b * 100)} cm`],
+    ['WPC-Terrasse', zustand.wpc ? `ja, Farbe ${daten.farben_3d.wpc[zustand.wpcFarbe].name}` : 'nein']]);
 
   const led = zustand.led ? ledListe(daten, pool).liste.find((l) => l.id === zustand.led) : null;
   A('Zubehör', [['Beleuchtung', led ? `${led.name}, ${zustand.ledAnzahl} Stück, ${ledSeiten(pool).find((x) => x.wert === zustand.ledSeite).text}` : 'Ohne LED'],
     ['Skimmer', `${skimmerAnzahl(m, daten.skimmer_regel)} × ` + (zustand.premiumSkimmer ? `poolmaris Premium Skimmer, Einschub/Deckel ${name(zustand.skimmerFarbe)}` : 'Standard-Skimmer (im Set)')],
-    ['Einlaufdüsen', `${duesenAnzahl(pool, m, daten.einlaufduesen_regel)} Stück, gegenüber dem Skimmer`],
+    ['Einlaufdüsen', daten.einlaufduesen_regel.anordnungen?.[zustand.duesen] ?? `${duesenAnzahl(zustand.duesen)} Stück`],
     ['Im Set enthalten', (pool.im_set_enthalten || []).join(', ')]]);
 
   const ueGew = daten.ueberdachungen.find((u) => u.id === zustand.ueberdachung);
   if (ueGew) {
     const gr = waehleGroesse(ueGew, m, rand).groesse;
     A('Überdachung', [['Modell', ueGew.name], ['Art', ueGew.typ], ['Größe', `${komma(gr.L)} × ${komma(gr.B)} m, Höhe ${komma(gr.h)} m`],
-      ['Scheiben', ueGew.scheiben], ['Profilfarbe', name(zustand.ueProfil)], ['Schiene', ueGew.schienenseite ? name(zustand.ueSchiene) : '']]);
+      ['Scheiben', ueGew.scheiben], ['Profilfarbe', 'Anthrazit'], ['Schiene', ueGew.schienenseite ? name(zustand.ueSchiene) : '']]);
   } else A('Überdachung', [['Auswahl', 'Keine']]);
 
   const aGew = daten.abdeckungen.find((a) => a.id === zustand.abdeckung);
@@ -927,8 +937,9 @@ function sammleAuswahl() {
     const o = zustand.ab, ids = Object.keys(o.opt || {}).filter((k) => o.opt[k] && aGew.optionen.includes(k));
     const rows = [['Modell', aGew.name], ['Art', aGew.typ]];
     if (aGew.id === 'safty_individual') { const gr = saftyGroesse(aGew, m); rows.push(['Größe', `innen ${komma(gr.innen[0])} × ${komma(gr.innen[1])} m, außen ${komma(gr.aussen[0])} × ${komma(gr.aussen[1])} m`], ['Farbe', name(aGew.farbe)]); }
-    if (aGew.id === 'waludeck_origin') rows.push(['Version', name(o.version)], ['Ausführung', aGew.ausfuehrungen[o.ausfuehrung]], ['Verkleidung', name(o.verkleidung)]);
-    if (aGew.id === 'rolltop_100') rows.push(['Gestellfarbe', name(o.gestell)], ['Lamellen', name(o.lamellen)]);
+    if (aGew.id === 'waludeck_origin') rows.push(['Version', name(o.version)], ['Verschiebung', `${aGew.verschieberichtungen?.[o.richtung] ?? ''}, ${name(o.teilung)}`], ['Verkleidung', name(o.verkleidung)]);
+    if (aGew.id === 'safty_individual' && /leiter/.test(zustand.einstieg)) rows.push(['Ausführung', 'mit Leiterausschnitt']);
+    if (aGew.id === 'rolltop_100' || aGew.id === 'rolltop_200') rows.push(['Gestellfarbe', name(o.gestell)], ['Lamellen', name(o.lamellen)]);
     if (aGew.id === 'rolltop_300') rows.push(['Variante', name(o.variante)], ['Verkleidung', name(o.verkleidung)], ['Stützen', name(o.stuetzen)], ['Lamellen', name(o.lamellen)]);
     rows.push(['Optionen', ids.length ? ids.map(name).join(', ') : 'keine']);
     A('Abdeckung', rows);

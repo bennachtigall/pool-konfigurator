@@ -115,17 +115,27 @@ export function ledOrte(m, seite, lage, anzahl, frei = {}, rand = 0.5) {
 export function einstiegsBelegung(m, einstieg, seite, r) {
   const { B, T } = m, s = seite === 'rechts' ? 1 : -1;
   if (!einstieg || /leiter/.test(einstieg)) {
-    const zc = s * Math.min(0.6, B / 4);
-    return { oben: [[zc - 0.4, zc + 0.4]], unten: [[zc - 0.4, zc + 0.4]], tiefe: 0.3 };
+    const zc = leiterZ(m, seite);
+    return { oben: [[zc - 0.4, zc + 0.4]], unten: [[zc - 0.4, zc + 0.4]], tiefe: 0.5, leiter: zc };
   }
-  const n = Math.max(1, Math.min(r.stufenanzahl_bei_1_5m_tiefe, Math.floor((T - 0.2) / r.stufenhoehe_m)));
-  const w = Math.min(r.ecktreppe_schenkel_m, B * 0.7), tiefe = Math.max(n * r.stufentiefe_m, w) + 0.2;
-  if (['stufen_volle_breite', 'durchgehende_treppe', 'stufenanlage'].includes(einstieg)) return { oben: [[-B, B]], unten: [[-B, B]], tiefe: n * r.stufentiefe_m + 0.2 };
-  const breite = einstieg === 'seitliche_treppe' ? Math.min(r.seitliche_treppe_breite_m, B * 0.7) : w;
-  const ecke = s < 0 ? [-B / 2, -B / 2 + breite + 0.25] : [B / 2 - breite - 0.25, B / 2];
-  const bank = /sitz/.test(einstieg) ? (s < 0 ? [-B / 2 + breite, B / 2] : [-B / 2, B / 2 - breite]) : null;
-  return { oben: [ecke], unten: bank ? [ecke, bank] : [ecke], tiefe };
+  const n = stufenAnzahl(T, r);
+  if (VOLLE_BREITE.includes(einstieg)) return { oben: [[-B, B]], unten: [[-B, B]], tiefe: n * r.stufentiefe_m + 0.2, volle: true };
+  const breite = treppenBreite(einstieg, m, r), tiefe = Math.max(n * r.stufentiefe_m, breite) + 0.2;
+  const ecke = s < 0 ? [-B / 2, -B / 2 + breite + 0.15] : [B / 2 - breite - 0.15, B / 2];
+  const frei = s < 0 ? [-B / 2 + breite, B / 2] : [-B / 2, B / 2 - breite];
+  return { oben: [ecke], unten: [ecke], tiefe, frei, bank: /sitz/.test(einstieg), breite };
 }
+
+const VOLLE_BREITE = ['stufen_volle_breite', 'durchgehende_treppe', 'stufenanlage'];
+/** Anzahl Stufen bis zum Boden (Richtwerte). */
+const stufenAnzahl = (T, r) => Math.max(1, Math.min(r.stufenanzahl_bei_1_5m_tiefe, Math.floor((T - 0.2) / r.stufenhoehe_m)));
+/** Breite der Treppe an der Schmalseite: seitliche Treppe ca. 70–75 cm, Ecktreppen mit gleichen Schenkeln. */
+function treppenBreite(art, m, r) {
+  if (/^seitliche_treppe/.test(art)) return Math.min(r.seitliche_treppe_breite_m, m.B * 0.45);
+  return Math.min(r.ecktreppe_schenkel_m, m.B * 0.6);
+}
+/** Lage der Leiter an der Schmalseite: mittig, etwas zur gewählten Seite versetzt (Platz für die Einlaufdüsen). */
+export function leiterZ(m, seite) { return (seite === 'rechts' ? 1 : -1) * Math.min(0.15, m.B / 12); }
 
 /** Freie Abschnitte in [von, bis] ohne die gesperrten Bereiche. */
 function freieAbschnitte(von, bis, gesperrt) {
@@ -146,51 +156,50 @@ function aufAbschnitte(teile, k, minAbstand) {
 }
 
 /**
- * Einlaufdüsen: immer auf der dem Skimmer gegenüberliegenden Seite (Skimmer bei +x, Düsen bei −x).
- * Obere Reihe ca. 30 cm unter der Kante; passen nicht alle auf die Wand, kommt eine untere Reihe dazu,
- * danach die Längsseiten direkt hinter der Treppe. Rückgabe: [{ x, z, nx, nz, y }].
+ * Einlaufdüsen an der Einstiegsseite (gegenüber dem Skimmer). anordnung: '2_oben' (Standard) oder '4_quadrat'.
+ *  – Leiter: Düsen links und rechts neben der (leicht versetzten) Leiter
+ *  – Eck-/seitliche Treppe: zwei Düsen oben über der Sitzbank (freier Teil der Schmalseite), eng zusammen
+ *  – durchgehende Treppe: Düsen in der Stirnseite der obersten Stufe
+ * Abstände wachsen mit der Beckenbreite. Rückgabe: [{ x, z, nx, nz, y }].
  */
-export function duesenOrte(m, anzahl, belegung, regel) {
-  const { L, B, T, form } = m;
-  const yOben = -regel.obere_reihe_unter_kante_m, yUnten = -T + regel.untere_reihe_ueber_boden_m;
-  if (form === 'rund') { // gegenüber dem Skimmer (Skimmer bei 0°), Bogen um 180°, Leiterbereich meiden
+export function duesenOrte(m, anordnung, belegung, regel, r) {
+  const { L, B, T, form } = m, vier = anordnung === '4_quadrat';
+  const yOben = -regel.obere_reihe_unter_kante_m, maxTief = -T + regel.untere_reihe_ueber_boden_m;
+  if (form === 'rund') {
     const R = L / 2, ort = (deg, y) => { const a = THREE.MathUtils.degToRad(deg); return { x: Math.cos(a) * R, z: Math.sin(a) * R, nx: -Math.cos(a), nz: -Math.sin(a), y }; };
-    const winkel = [150, 210, 125, 235].slice(0, anzahl);
-    return winkel.map((w) => ort(w, yOben));
+    const w = THREE.MathUtils.radToDeg(Math.min(0.5, 0.75 / R));
+    const oben = [180 - w, 180 + w].map((d) => ort(d, yOben));
+    return vier ? [...oben, ...[180 - w, 180 + w].map((d) => ort(d, Math.max(yOben - 2 * w * Math.PI / 180 * R, maxTief)))] : oben;
   }
-  const rand = 0.3, grenze = form === 'oval' ? B / 2 - 0.35 : B / 2 - rand;
-  const orte = [];
-  const oben = aufAbschnitte(freieAbschnitte(-grenze, grenze, belegung.oben), anzahl, regel.min_abstand_m);
-  oben.forEach((z) => orte.push({ ...endpunkt(m, -1, z), y: yOben }));
-  if (orte.length < anzahl) {
-    const unten = aufAbschnitte(freieAbschnitte(-grenze, grenze, belegung.unten), anzahl - orte.length, regel.min_abstand_m);
-    unten.forEach((z) => orte.push({ ...endpunkt(m, -1, z), y: yUnten }));
+  const paar = (zs, y) => zs.map((z) => ({ ...endpunkt(m, -1, z), y }));
+  if (belegung.volle) { // in die Stirnseite der obersten (und für 4 Düsen der zweiten) Stufe
+    const h = r.stufenhoehe_m, d = r.stufentiefe_m, x0 = -L / 2 + (form === 'oval' ? 0 : 0), dz = Math.min(0.9, B / 4);
+    const riser = (i) => [-dz, dz].map((z) => ({ x: x0 + i * d, z, nx: 1, nz: 0, y: -(i + 0.5) * h }));
+    return vier ? [...riser(1), ...riser(2)] : riser(1);
   }
-  // Rest: an den Längsseiten direkt hinter der Treppe, abwechselnd links/rechts
-  const xLang = -L / 2 + (form === 'oval' ? B / 2 : 0) + Math.max(belegung.tiefe, 0.4) + 0.3;
-  for (let i = 0; orte.length < anzahl; i++) {
-    const z = i % 2 ? B / 2 : -B / 2, x = xLang + Math.floor(i / 2) * regel.min_abstand_m;
-    orte.push({ x, z, nx: 0, nz: z > 0 ? -1 : 1, y: yOben });
+  if (belegung.frei) { // über der Sitzbank: freier Teil der Schmalseite, Düsen eng zusammen
+    const [a, b] = belegung.frei, mitte = (a + b) / 2, dz = Math.min(regel.abstand_ueber_sitzbank_m ?? 0.6, (b - a) * 0.6) / 2;
+    const oben = paar([mitte - dz, mitte + dz], yOben);
+    return vier ? [...oben, ...paar([mitte - dz, mitte + dz], Math.max(yOben - 2 * dz, maxTief))] : oben;
   }
-  return orte;
+  // Leiter: Düsen symmetrisch, Abstand mit der Beckenbreite; die Leiter steht leicht versetzt dazwischen
+  const dz = THREE.MathUtils.clamp(B / 4.5, 0.6, 1.0);
+  const oben = paar([-dz, dz], yOben);
+  return vier ? [...oben, ...paar([-dz, dz], Math.max(yOben - 2 * dz, maxTief))] : oben;
 }
 
-/** Anzahl Einlaufdüsen: Datenblattangabe des Pools, sonst Richtwert nach Beckenfläche. */
-export function duesenAnzahl(pool, m, regel) {
-  if (pool.anzahl_einlaufduesen) return pool.anzahl_einlaufduesen;
-  const f = beckenflaeche(m);
-  return regel.nach_flaeche_m2.find(([bis]) => f < bis)[1];
-}
+/** Anzahl Einlaufdüsen nach gewählter Anordnung. */
+export function duesenAnzahl(anordnung) { return anordnung === '4_quadrat' ? 4 : 2; }
 
-/** Einlaufdüse: weißer Flansch, Topf und schwenkbare Kugel mit Austrittsöffnung (ca. Ø 11 cm). */
+/** Einlaufdüse (Wanddurchführung): flacher Flansch, Schraubring, schwenkbare „Augenkugel“ mit Austrittsöffnung. */
 function duesenModell(mat) {
   const g = new THREE.Group();
   const dunkel = new THREE.MeshStandardMaterial({ color: 0x20282c, roughness: 0.7 });
-  const flansch = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.058, 0.012, 32), mat); flansch.position.y = 0.006;
-  const topf = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.012, 24, 1, true), dunkel); topf.position.y = 0.012;
-  const kugel = new THREE.Mesh(new THREE.SphereGeometry(0.026, 24, 16), mat); kugel.position.y = 0.012;
-  const loch = new THREE.Mesh(new THREE.CircleGeometry(0.009, 16).rotateX(-Math.PI / 2), dunkel); loch.position.y = 0.0385;
-  g.add(flansch, topf, kugel, loch);
+  const flansch = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.052, 0.008, 32), mat); flansch.position.y = 0.004;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.006, 8, 28).rotateX(Math.PI / 2), mat); ring.position.y = 0.011;
+  const kugel = new THREE.Mesh(new THREE.SphereGeometry(0.024, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2), mat); kugel.position.y = 0.008;
+  const loch = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.004, 16), dunkel); loch.position.y = 0.031;
+  g.add(flansch, ring, kugel, loch);
   return g;
 }
 
@@ -311,6 +320,12 @@ export function buildPool(cfg) {
     group.add(rand);
   }
 
+  // Oval- und Rundpool (Stahlwandbecken): oben ein Metallring mit Kunststoff-Handlauf, innen sichtbar unter dem Randstein
+  if (m.form !== 'rechteck') {
+    const handlauf = new THREE.Mesh(wandGeo(umrissPunkte(m, -0.004, 144), -0.005, -0.045), new THREE.MeshStandardMaterial({ color: 0xe9ebec, roughness: 0.4, side: THREE.DoubleSide }));
+    handlauf.name = 'Handlauf'; group.add(handlauf);
+  }
+
   // Skimmer, Einlaufdüsen, Beleuchtung
   const orte = wandOrte(m, cfg.skimmerAnzahl ?? 1);
   const dunkel = new THREE.MeshStandardMaterial({ color: 0x1b2a33, roughness: 0.6 });
@@ -325,22 +340,24 @@ export function buildPool(cfg) {
     mesh.rotation.y = Math.atan2(o.nx, o.nz);
     group.add(mesh);
   };
-  for (const o of orte.skimmer) {
-    if (cfg.premiumSkimmer) {
-      // Premium: nur ein schmaler Schlitz auf Wasserhöhe, Deckel in Einschubfarbe schließt bündig mit der Kante ab
-      anWand(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.035, 0.012), dunkel), o, 0.004, WS);
-      anWand(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.006, 0.07), new THREE.MeshStandardMaterial({ color: cfg.premiumSkimmer.hex, roughness: 0.4 })), o, -0.045, 0.03);
-    } else {
-      // Standard: Frontplatte in der Wand mit dunkler Wassereinlauf-Öffnung, Deckel oben auf der Kante
-      anWand(new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.24, 0.012), einbau), o, 0.004, WS - 0.05);
-      anWand(new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.07, 0.014), dunkel), o, 0.006, WS - 0.01);
-      anWand(new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.008, 0.30), einbau), o, -0.20, 0.028);
+  // Skimmer ohne Deckel/Klappe auf dem Rand (dort nur eine dezente Fuge im Randstein, siehe umrandung.js)
+  const rahmenMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(cfg.wandHex).lerp(new THREE.Color(0xdde3e6), 0.5), roughness: 0.5 });
+  const rahmenUm = (o, w, h, y, r) => { // dünner Rahmen (r breit) um eine dunkle Öffnung w × h
+    anWand(new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.012), dunkel), o, 0.004, y);
+    for (const [dx, dy, lw, lh] of [[0, h / 2 + r / 2, w + 2 * r, r], [0, -h / 2 - r / 2, w + 2 * r, r], [-w / 2 - r / 2, 0, r, h], [w / 2 + r / 2, 0, r, h]]) {
+      const t = new THREE.Mesh(new THREE.BoxGeometry(lw, lh, 0.008), rahmenMat);
+      const q = { ...o }; anWand(t, q, 0.007, y + dy);
+      t.position.x += -o.nz * dx; t.position.z += o.nx * dx;
     }
+  };
+  for (const o of orte.skimmer) {
+    if (cfg.premiumSkimmer) rahmenUm(o, 0.50, 0.03, -0.035, 0.008);       // High-Level-Skimmer: langer, schmaler Schlitz direkt unter dem Rand
+    else rahmenUm(o, 0.30, 0.10, WS + 0.01, 0.015);                         // Standard: Öffnung auf Wasserhöhe, schmaler Rahmen
   }
   // Einlaufdüsen gegenüber dem Skimmer, Treppe/Leiter werden ausgespart
   const belegung = einstiegsBelegung(m, cfg.einstieg, cfg.seite, cfg.richtwerte);
-  const dRegel = cfg.duesenRegel ?? { nach_flaeche_m2: [[15, 2], [30, 3], [9999, 4]], obere_reihe_unter_kante_m: 0.3, untere_reihe_ueber_boden_m: 0.35, min_abstand_m: 0.6 };
-  duesenOrte(m, duesenAnzahl(cfg.pool, m, dRegel), belegung, dRegel).forEach((o) => ausrichten(duesenModell(einbau), o, o.y));
+  const dRegel = cfg.duesenRegel ?? { obere_reihe_unter_kante_m: 0.3, untere_reihe_ueber_boden_m: 0.35, abstand_ueber_sitzbank_m: 0.6 };
+  duesenOrte(m, cfg.duesen ?? '2_oben', belegung, dRegel, cfg.richtwerte).forEach((o) => ausrichten(duesenModell(einbau), o, o.y));
   if (cfg.led && cfg.led.anzahl > 0) {
     const lr = cfg.ledRegel ?? { unter_wasserspiegel_m: 0.6, randabstand_m: 0.5, durchmesser_m: 0.17 };
     const frei = { xVon: -L / 2 + (m.form === 'oval' ? B / 2 : 0) + belegung.tiefe + 0.3 };
@@ -348,69 +365,42 @@ export function buildPool(cfg) {
       .forEach((o) => ausrichten(ledModell(cfg.led.hex, lr.durchmesser_m), o, WS - lr.unter_wasserspiegel_m));
   }
 
-  baueEinstieg(group, { m, einstieg: cfg.einstieg, seite: cfg.seite, r: cfg.richtwerte, wand, edelstahl, ws: WS });
+  if (!(cfg.leiterAusblenden && /leiter/.test(cfg.einstieg))) baueEinstieg(group, { m, einstieg: cfg.einstieg, seite: cfg.seite, r: cfg.richtwerte, wand, edelstahl, ws: WS });
   group.traverse((o) => { if (o.isMesh && o !== wasser) { o.castShadow = o !== boden && o !== waende && o.parent === group; } }); // Kleinteile werfen keine Schatten
   return group;
 }
 
-/** Treppen, Sitzbänke und Leitern nach den bestätigten Richtwerten. */
-function baueEinstieg(group, { m, einstieg, seite, r, wand, edelstahl, ws }) {
+/** Treppen, Sitzbänke und Leitern nach den bestätigten Richtwerten (PP-Datenblatt S. 3). */
+function baueEinstieg(group, { m, einstieg, seite, r, wand, edelstahl }) {
   const { L, B, T } = m;
   const s = seite === 'rechts' ? 1 : -1;      // Ecke an der Schmalseite (z-Richtung)
   const x0 = -L / 2;                          // Schmalseite mit dem Einstieg
   const h = r.stufenhoehe_m, d = r.stufentiefe_m;
-  const n = Math.max(1, Math.min(r.stufenanzahl_bei_1_5m_tiefe, Math.floor((T - 0.2) / h)));
-  const w = Math.min(r.ecktreppe_schenkel_m, B * 0.7);
-  const bank = r.sitzstufe_sitzbank;
+  const n = stufenAnzahl(T, r);
+  const art = einstieg;
   const doppelt = wand.clone(); doppelt.side = THREE.DoubleSide;
   doppelt.onBeforeCompile = wand.onBeforeCompile; doppelt.customProgramCacheKey = wand.customProgramCacheKey; // Unterwasser-Tönung mitnehmen
+
+  if (/leiter/.test(art) || !art) { baueLeiter(group, m, seite, r, edelstahl); return; }
 
   const block = (xa, xb, za, zb, oben) => { // massiver Block vom Boden bis zur Oberkante "oben"
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(xb - xa, oben + T, zb - za), wand);
     mesh.position.set((xa + xb) / 2, (oben - T) / 2, (za + zb) / 2);
     group.add(mesh);
   };
-  const zEcke = (breite) => (s < 0 ? [-B / 2, -B / 2 + breite] : [B / 2 - breite, B / 2]);
-  const zRest = (breite) => (s < 0 ? [-B / 2 + breite, B / 2] : [-B / 2, B / 2 - breite]);
-  const sitzbank = (breite) => { const [za, zb] = zRest(breite); block(x0, x0 + bank.tiefe_m, za, zb, ws - bank.hoehe_unter_wasserspiegel_m); };
+  const breite = treppenBreite(art, m, r);
+  const zEcke = (b) => (s < 0 ? [-B / 2, -B / 2 + b] : [B / 2 - b, B / 2]);
+  const zRest = (b) => (s < 0 ? [-B / 2 + b, B / 2] : [-B / 2, B / 2 - b]);
   const keil = (form, i) => { // Dreieck oder Viertelkreis in der Ecke, Höhe passend zur Stufe i
-    const leg = (w * i) / n, sh = new THREE.Shape();
+    const leg = (breite * i) / n, sh = new THREE.Shape();
     sh.moveTo(0, 0); sh.lineTo(leg, 0);
     if (form === 'rund') sh.absarc(0, 0, leg, 0, (s * Math.PI) / 2, s < 0); else sh.lineTo(0, s * leg);
     sh.closePath();
-    const mesh = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: T - h * i, bevelEnabled: false }).rotateX(-Math.PI / 2), doppelt);
+    const mesh = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: T - h * i, bevelEnabled: false, curveSegments: 24 }).rotateX(-Math.PI / 2), doppelt);
     mesh.position.set(x0, -T, s * B / 2); // Form-y wird zu Welt -z, Extrusion zu +y
     group.add(mesh);
   };
-
-  const art = einstieg;
-  if (/leiter/.test(art) || !art) {
-    // Einhängeleiter: Holme steigen auf der Kante an, biegen über die Beckenkante und führen innen an der Wand ins Wasser
-    const zc = s * Math.min(0.6, B / 4);
-    const wandX = m.form === 'rechteck' ? x0 : endpunkt(m, -1, zc).x;
-    const xa = wandX - 0.20, xb = wandX + 0.12;         // Standfuß auf der Kante, Innenholm im Becken
-    const oben = 0.72, rr = 0.13, unten = -Math.min(T - 0.15, 1.15), rohr = 0.022;
-    const pfad = (z) => {
-      const P = (x, y) => new THREE.Vector3(x, y, z), c = new THREE.CurvePath();
-      c.add(new THREE.LineCurve3(P(xa, 0.02), P(xa, oben - rr)));
-      c.add(new THREE.QuadraticBezierCurve3(P(xa, oben - rr), P(xa, oben), P(xa + rr, oben)));
-      c.add(new THREE.LineCurve3(P(xa + rr, oben), P(xb - rr, oben)));
-      c.add(new THREE.QuadraticBezierCurve3(P(xb - rr, oben), P(xb, oben), P(xb, oben - rr)));
-      c.add(new THREE.LineCurve3(P(xb, oben - rr), P(xb, unten)));
-      return c;
-    };
-    for (const dz of [-0.22, 0.22]) {
-      group.add(new THREE.Mesh(new THREE.TubeGeometry(pfad(zc + dz), 48, rohr, 10), edelstahl));
-      const fuss = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.012, 16), edelstahl); // Rosette auf der Kante
-      fuss.position.set(xa, 0.02, zc + dz); group.add(fuss);
-    }
-    const sprosse = new THREE.CylinderGeometry(0.018, 0.018, 0.44, 12).rotateX(Math.PI / 2);
-    for (let y = -0.25; y > unten + 0.1; y -= 0.30) { // Stufen nur im Wasserbereich
-      const sp = new THREE.Mesh(sprosse, edelstahl); sp.position.set(xb, y, zc); group.add(sp);
-    }
-    return;
-  }
-  const volleBreite = ['stufen_volle_breite', 'durchgehende_treppe', 'stufenanlage'].includes(art);
+  const volleBreite = VOLLE_BREITE.includes(art);
   const diagonal = art.includes('diagonal') || art === 'diagonaltreppe';
   const rund = art.includes('rund');
   const mitBank = art.includes('sitzbank') || art.includes('sitzstufe');
@@ -419,10 +409,48 @@ function baueEinstieg(group, { m, einstieg, seite, r, wand, edelstahl, ws }) {
     if (volleBreite) block(x0, x0 + i * d, -B / 2, B / 2, -h * i);
     else if (diagonal) keil('diagonal', i);
     else if (rund) keil('rund', i);
-    else if (art === 'seitliche_treppe') { const [za, zb] = zEcke(Math.min(r.seitliche_treppe_breite_m, B * 0.7)); block(x0, x0 + i * d, za, zb, -h * i); } // an der Schmalseite, links oder rechts
-    else { const [za, zb] = zEcke(w); block(x0, x0 + i * d, za, zb, -h * i); }
+    else { const [za, zb] = zEcke(breite); block(x0, x0 + i * d, za, zb, -h * i); } // seitliche/gerade Treppe an der Schmalseite
   }
-  if (mitBank) sitzbank(w);
+  if (mitBank) {
+    // Sitzbank auf Höhe der 2. Stufe, so tief wie die Treppe dort – läuft bündig in die zweite Stufe hinein
+    const stufe = Math.min(2, n), tiefe = diagonal || rund ? (breite * stufe) / n : stufe * d;
+    const [za, zb] = zRest(breite - (diagonal || rund ? 0.02 : 0));
+    block(x0, x0 + Math.max(tiefe, 0.4), za, zb, -h * stufe);
+  }
+}
+
+/**
+ * Edelstahlleiter in Treppenform (Weitholm): zwei breit stehende Holme, die über den Beckenrand gebogen sind und
+ * im Becken schräg nach unten von der Wand weg laufen, dazwischen flache Trittstufen. Mittig an der Schmalseite,
+ * leicht versetzt (Platz für die Einlaufdüsen).
+ */
+function baueLeiter(group, m, seite, r, edelstahl) {
+  const { T } = m, lr = r.leiter ?? { breite_m: 0.5, stufe_tiefe_m: 0.1 };
+  const zc = leiterZ(m, seite);
+  const w = endpunkt(m, -1, zc), nx = w.nx, nz = w.nz;         // Wandpunkt und Richtung ins Becken
+  const tx = -nz, tz = nx;                                      // entlang der Wand
+  const P = (innen, y, quer) => new THREE.Vector3(w.x + nx * innen + tx * quer, y, w.z + nz * innen + tz * quer);
+  const oben = 0.78, rr = 0.12, unten = -Math.min(T - 0.2, 1.2), neig = 0.32; // Holm unten 32 cm von der Wand
+  const rohr = 0.021;
+  for (const q of [-lr.breite_m / 2, lr.breite_m / 2]) {
+    const c = new THREE.CurvePath();
+    c.add(new THREE.LineCurve3(P(-0.30, 0.02, q), P(-0.30, oben - rr, q)));                          // Standrohr außen auf dem Rand
+    c.add(new THREE.QuadraticBezierCurve3(P(-0.30, oben - rr, q), P(-0.30, oben, q), P(-0.30 + rr, oben, q)));
+    c.add(new THREE.LineCurve3(P(-0.30 + rr, oben, q), P(0.10 - rr, oben, q)));
+    c.add(new THREE.QuadraticBezierCurve3(P(0.10 - rr, oben, q), P(0.10, oben, q), P(0.10, oben - rr, q)));
+    c.add(new THREE.LineCurve3(P(0.10, oben - rr, q), P(0.10, -0.05, q)));                           // senkrecht bis knapp unter den Rand
+    c.add(new THREE.LineCurve3(P(0.10, -0.05, q), P(neig, unten, q)));                               // schräg nach unten (Treppenform)
+    group.add(new THREE.Mesh(new THREE.TubeGeometry(c, 64, rohr, 10), edelstahl));
+    const fuss = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.012, 16), edelstahl); fuss.position.copy(P(-0.30, 0.025, q)); group.add(fuss);
+    const puffer = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 8), new THREE.MeshStandardMaterial({ color: 0xf2f2f0, roughness: 0.6 })); puffer.position.copy(P(neig + 0.01, unten, q)); group.add(puffer);
+  }
+  // Flache Trittstufen zwischen den Holmen (rutschhemmend, ca. 10 cm tief), Abstand ca. 25 cm
+  const tritt = new THREE.MeshStandardMaterial({ color: 0xe8ecee, metalness: 0.3, roughness: 0.45 });
+  for (let y = -0.28; y > unten + 0.08; y -= 0.25) {
+    const f = (y + 0.05) / (unten + 0.05), innen = 0.10 + (neig - 0.10) * f;
+    const st = new THREE.Mesh(new THREE.BoxGeometry(lr.stufe_tiefe_m, 0.025, lr.breite_m - 0.03), tritt);
+    st.position.copy(P(innen, y, 0)); st.rotation.y = Math.atan2(nx, nz) + Math.PI / 2; group.add(st);
+  }
 }
 
 /**

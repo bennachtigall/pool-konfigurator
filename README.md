@@ -28,6 +28,8 @@ Die Startseite (`index.html`, wird von `start.command` geöffnet) bietet zwei Ve
 
 ## Bedienung
 
+- **Stand 2026-12-04 (Besprechung mit dem Chef):** Pool immer mit Beckenrandsteinen (nur Farbe wählbar: Sand, Mittelgrau = Standard, Anthrazit), optionale WPC-Terrasse, Skimmer ohne Deckel (Fuge im Randstein), Einlaufdüsen 2 oben oder 4 im Quadrat, Leiter in Treppenform mittig an der Schmalseite, seitliche Treppe 75 cm, Sitzbank auf Höhe der 2. Stufe, Ovalpool als Stahlwandbecken, PP-Becken wie bei der Anlieferung, Überdachungen nur Azure Boxsystem und Parade High/Low (anthrazit), Safety Individual (auch Oval, mit Leiterausschnitt), WaluDeck längs/seitlich, Roll'Top 100/200/300. Offene Punkte: siehe `offene_punkte` in der JSON-Datei.
+
 - **Bedienfeld:** aufklappbare Bereiche (Becken, Farbe, Einstieg, Umrandung, Zubehör, Überdachung, Abdeckung, Garten & Ansicht, Darstellung, Ergebnis festhalten). Immer nur einer ist offen; im zugeklappten Kopf steht, was gewählt ist. Die Garten-Modi haben eigene, einzeln aufklappbare Unterbereiche. Welche Bereiche offen sind, merkt sich nur der Browser auf diesem Rechner (keine Kundendaten).
 
 - **Ansicht:** Ziehen = drehen, Mausrad oder zwei Finger = zoomen, rechte Maustaste oder zwei Finger ziehen = verschieben.
