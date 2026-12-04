@@ -124,7 +124,9 @@ export function baueAbdeckung(a, m, rand, o, farben) {
       return hi > lo ? [lo, hi] : null;
     };
     const gewebe = new THREE.MeshStandardMaterial({ color: 0x7c8286, roughness: 0.85, side: THREE.DoubleSide });
-    const leiter = o.leiterZ;                                          // Leiterausschnitt (z der Leiter) oder undefined
+    // Leiter: nur kleine runde Aussparungen um die Leiterrohre (mit dunkler Gummitülle), kein großer Ausschnitt
+    const rohre = (o.leiterRohre ?? []).filter(([x, z]) => { const zz = breiteBei(x); return zz && z > zz[0] + 0.05 && z < zz[1] - 0.05; });
+    const rLoch = 0.035;
     if (xEnde - x0 > 0.02) {
       // Gewebebahn = Umriss, abgeschnitten bei x0 (konvexe Form: einfaches Abschneiden reicht)
       const teil = []; for (let i = 0; i < umriss.length; i++) {
@@ -133,33 +135,31 @@ export function baueAbdeckung(a, m, rand, o, farben) {
         if (aIn !== bIn) { const f = (x0 - A[0]) / (Bq[0] - A[0]); teil.push([x0, A[1] + (Bq[1] - A[1]) * f]); }
       }
       const sh = new THREE.Shape(teil.map(([x, z]) => new THREE.Vector2(x, -z)));
-      const loch = leiter !== undefined && x0 < -m.L / 2 + 0.4 ? [-m.L / 2 - ueber + 0.05, -m.L / 2 + 0.45, leiter - 0.34, leiter + 0.34] : null;
-      if (loch) sh.holes.push(new THREE.Path([new THREE.Vector2(Math.max(loch[0], x0 + 0.02), -loch[2]), new THREE.Vector2(loch[1], -loch[2]), new THREE.Vector2(loch[1], -loch[3]), new THREE.Vector2(Math.max(loch[0], x0 + 0.02), -loch[3])]));
+      const loecher = rohre.filter(([x]) => x > x0 + rLoch + 0.01);
+      for (const [x, z] of loecher) { const h = new THREE.Path(); h.absarc(x, -z, rLoch, 0, Math.PI * 2, true); sh.holes.push(h); }
       const bahn = new THREE.Mesh(new THREE.ShapeGeometry(sh, 24).rotateX(-Math.PI / 2), gewebe); bahn.position.y = 0.035; group.add(bahn);
-      // Aluprofile quer – doppelter Abstand gegenüber früher (jede zweite Stütze entfällt)
+      const tuelle = matte(0x2a2e31, 0.9);
+      for (const [x, z] of loecher) { const ring = new THREE.Mesh(new THREE.TorusGeometry(rLoch + 0.006, 0.008, 8, 24).rotateX(Math.PI / 2), tuelle); ring.position.set(x, 0.037, z); group.add(ring); }
+      // Aluprofile quer – doppelter Abstand gegenüber früher (jede zweite Stütze entfällt); an Leiterrohren unterbrochen
       const abstand = a.profilabstand_m ?? 1.0;
       for (let x = x0 + abstand / 2; x < xEnde - 0.1; x += abstand) {
         const zz = breiteBei(x); if (!zz) continue;
-        const stuecke = loch && x > loch[0] && x < loch[1] ? [[zz[0] + 0.02, loch[2]], [loch[3], zz[1] - 0.02]] : [[zz[0] + 0.02, zz[1] - 0.02]];
+        let stuecke = [[zz[0] + 0.02, zz[1] - 0.02]];
+        for (const [lx, lz] of loecher) if (Math.abs(lx - x) < rLoch + 0.03) stuecke = stuecke.flatMap(([za, zb]) => lz > za && lz < zb ? [[za, lz - rLoch - 0.02], [lz + rLoch + 0.02, zb]] : [[za, zb]]);
         for (const [za, zb] of stuecke) { if (zb - za < 0.05) continue;
           const pr = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, zb - za, 12).rotateX(Math.PI / 2), alu()); pr.position.set(x, 0.05, (za + zb) / 2); group.add(pr); }
-      }
-      if (loch) { // Einfassung des Leiterausschnitts
-        const rand = matte(0x33383b, 0.9);
-        for (const [cx, cz, lx, lz] of [[(Math.max(loch[0], x0) + loch[1]) / 2, loch[2], loch[1] - Math.max(loch[0], x0), 0.03], [(Math.max(loch[0], x0) + loch[1]) / 2, loch[3], loch[1] - Math.max(loch[0], x0), 0.03], [loch[1], leiter, 0.03, loch[3] - loch[2]]]) {
-          const e = new THREE.Mesh(new THREE.BoxGeometry(lx, 0.006, lz), rand); e.position.set(cx, 0.039, cz); group.add(e); }
       }
     }
     const ab = g.aussen[1], rr = 0.06 + 0.12 * t;                     // Wickel wächst beim Aufrollen
     const wickel = new THREE.Mesh(new THREE.CylinderGeometry(rr, rr, ab - 0.02, 28).rotateX(Math.PI / 2), gewebe);
     wickel.position.set(xEnde + rr + 0.02, rr + 0.01, 0); group.add(wickel);
-    const kern = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, ab + 0.12, 14).rotateX(Math.PI / 2), alu());
+    // Welle ohne Halter/Böcke (Wunsch 2026-12-04): Wickel liegt am Beckenende auf, nur Kurbel an der Seite
+    const kern = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, ab + 0.04, 14).rotateX(Math.PI / 2), alu());
     kern.position.copy(wickel.position); group.add(kern);
-    for (const sz of [-1, 1]) { const bock = new THREE.Mesh(new THREE.BoxGeometry(0.1, rr * 2 + 0.04, 0.03), alu()); bock.position.set(xEnde + rr + 0.02, rr + 0.01, sz * (ab / 2 + 0.05)); group.add(bock); }
     const kurbel = new THREE.Group();
     const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 8), alu()); arm.position.y = 0.11;
     const griff = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.1, 10).rotateX(Math.PI / 2), gummi()); griff.position.set(0, 0.22, 0.05);
-    kurbel.add(arm, griff); kurbel.position.set(xEnde + rr + 0.02, rr + 0.01, ab / 2 + 0.13); group.add(kurbel);
+    kurbel.add(arm, griff); kurbel.position.set(xEnde + rr + 0.02, rr + 0.01, ab / 2 + 0.03); group.add(kurbel);
     group.traverse((ob) => { if (ob.isMesh) ob.castShadow = true; });
     return group;
   }
@@ -258,8 +258,12 @@ export function baueAbdeckung(a, m, rand, o, farben) {
     return dx >= r ? 0 : 2 * Math.sqrt(r * r - dx * dx) - 0.05;
   };
   const rr = wickelRadius(a, L, t);
-  const bandZone = 0.35;                                               // abgerollt: letzte 35 cm nur Bänder zur Welle
-  const lamEnde = xa - bandZone, lamStart = -L / 2 + (lamEnde + L / 2) * t;
+  // Die Lamellen schwimmen auf dem Wasser (Wasserstand je nach Skimmer). Vor der Welle steigen sie als Schürze
+  // zur Rolle hoch; nur ganz abgerollt verbinden kurze Bänder die letzte Lamelle mit der Welle.
+  const yL = (o.wasserstand ?? -0.10) + 0.008;
+  const xWasser = xa - rr - 0.04;                                      // hier verlassen die Lamellen das Wasser
+  const lamStart = -L / 2 + (xWasser + L / 2) * t;
+  let wy = 0;                                                          // Höhe der Wellenachse (je Modell)
 
   if (a.id === 'rolltop_200') {
     // Roll'Top 200 (Katalog S. 86–87): U-förmige Stützen aus Alublech, oben ein Kasten mit Verbundholz-Verkleidung
@@ -267,18 +271,20 @@ export function baueAbdeckung(a, m, rand, o, farben) {
     const mm = a.masse_mm, st = matte(farben.profil[o.gestell], 0.45, 0.3);
     const holz = new THREE.MeshStandardMaterial({ color: farben.verkleidung_bank[o.verkleidung], roughness: 0.7, map: textur('holz', [0.6, 0.4]) });
     const sh = mm.stuetze_hoehe / 1000, sd = mm.stuetze_tiefe / 1000, sb = mm.stuetze_breite / 1000, oben = mm.verkleidung_oben / 1000, blech = 0.008;
-    const zMitte = B / 2 + mm.breite_gesamt_zusatz / 2000 - sb / 2, wy = oben - 0.08;
+    const zMitte = B / 2 + mm.breite_gesamt_zusatz / 2000 - sb / 2; wy = oben - 0.08;
+    const hw = Math.min(sh, oben);                                     // Wangen oben bündig mit dem Querbalken (Holzkasten)
     for (const sz of [-1, 1]) {
       // U-Stütze: vordere (zum Becken) und hintere Wange quer zur Beckenlänge, Bodenblech, Diagonalstrebe dazwischen
       const g = new THREE.Group();
-      for (const dx of [-sd / 2 + blech / 2, sd / 2 - blech / 2]) { const w = new THREE.Mesh(new THREE.BoxGeometry(blech, sh, sb), st); w.position.set(dx, sh / 2, 0); g.add(w); }
+      for (const dx of [-sd / 2 + blech / 2, sd / 2 - blech / 2]) { const w = new THREE.Mesh(new THREE.BoxGeometry(blech, hw, sb), st); w.position.set(dx, hw / 2, 0); g.add(w); }
       const fuss = new THREE.Mesh(new THREE.BoxGeometry(sd, blech, sb), st); fuss.position.y = blech / 2; g.add(fuss);
       const lang = Math.hypot(sd - 2 * blech, oben - 0.18);
       const strebe = new THREE.Mesh(new THREE.BoxGeometry(lang, 0.03, sb * 0.6), st); strebe.position.set(0, (oben - 0.18) / 2 + blech, 0); strebe.rotation.z = Math.atan2(oben - 0.18, sd - 2 * blech); g.add(strebe);
       const kasten = new THREE.Mesh(new THREE.BoxGeometry(sd - 2 * blech, 0.16, sb * 0.92), holz); kasten.position.set(0, oben - 0.08, 0); g.add(kasten);
       if (o.variante === 'solar') { // Solarpaneel auf der zum Becken zeigenden Wange
-        const pan = new THREE.Mesh(new THREE.PlaneGeometry(sb * 0.7, sh * 0.62).rotateY(-Math.PI / 2), new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: solarTextur(), roughness: 0.2, clearcoat: 1 }));
-        pan.position.set(-sd / 2 - 0.0015, sh * 0.55, 0); g.add(pan);
+        const ph = hw - 0.22;
+        const pan = new THREE.Mesh(new THREE.PlaneGeometry(sb * 0.7, ph).rotateY(-Math.PI / 2), new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: solarTextur(), roughness: 0.2, clearcoat: 1 }));
+        pan.position.set(-sd / 2 - 0.0015, 0.04 + ph / 2, 0); g.add(pan);
       }
       g.position.set(xa, 0, sz * zMitte); group.add(g);
     }
@@ -286,7 +292,8 @@ export function baueAbdeckung(a, m, rand, o, farben) {
     if (rr > 0.095) { const w = new THREE.Mesh(new THREE.CylinderGeometry(rr, rr, B - 0.05, 32).rotateX(Math.PI / 2), matte(lamHex, 0.5)); w.position.copy(welle.position); group.add(w); }
   } else if (a.id === 'rolltop_100') {
     const gestell = matte(farben.profil[o.gestell], 0.45, 0.25);
-    const mm = a.masse_mm, wy = mm.achshoehe / 1000, zp = B / 2 + 0.185 - mm.pfosten_breite / 2000;
+    const mm = a.masse_mm, zp = B / 2 + 0.185 - mm.pfosten_breite / 2000;
+    wy = mm.achshoehe / 1000;
     for (const sz of [-1, 1]) { // Pfosten auf dem Randstein, mittig zur Achse
       const pf = new THREE.Mesh(new THREE.BoxGeometry(mm.pfosten_tiefe / 1000, mm.pfosten_hoehe / 1000, mm.pfosten_breite / 1000), gestell);
       pf.position.set(xa, mm.pfosten_hoehe / 2000, sz * zp); group.add(pf);
@@ -305,7 +312,7 @@ export function baueAbdeckung(a, m, rand, o, farben) {
     const kleidHex = farben.verkleidung_bank[o.verkleidung];
     const kleid = new THREE.MeshStandardMaterial({ color: kleidHex, roughness: 0.6, map: o.verkleidung === 'holzoptik' ? textur('holz', [1, 1]) : null });
     const stuetze = matte(farben.profil[o.stuetzen], 0.45, 0.2);
-    const bx = xa, wy = hohe * 0.48;
+    const bx = xa; wy = hohe * 0.48;
     // Welle mit Wickel im Inneren (bei „Light“ von vorn sichtbar)
     const welle = new THREE.Mesh(new THREE.CylinderGeometry(0.0905, 0.0905, laenge - 0.16, 24).rotateX(Math.PI / 2), alu()); welle.position.set(bx, wy, 0); group.add(welle);
     if (rr > 0.095) { const w = new THREE.Mesh(new THREE.CylinderGeometry(Math.min(rr, tiefe / 2 - 0.04), Math.min(rr, tiefe / 2 - 0.04), B - 0.05, 32).rotateX(Math.PI / 2), matte(lamHex, 0.5)); w.position.copy(welle.position); group.add(w); }
@@ -333,15 +340,24 @@ export function baueAbdeckung(a, m, rand, o, farben) {
       }
     }
   }
-  // Lamellen (beim Oval an den Rundungen kürzer) und abgerollt 5 Bänder zwischen Lamellen und Welle
-  group.add(lamellen(lamStart, lamEnde, breiteBei, lamHex, 0.025, solarLamelle));
-  const anzBaender = a.baender_abgerollt ?? 5, wb = breiteBei(lamEnde);
-  for (let k = 0; k < anzBaender; k++) {
-    const z = -wb / 2 + 0.25 + (k * (wb - 0.5)) / Math.max(anzBaender - 1, 1);
-    const yW = a.id === 'rolltop_300' ? 0.25 : a.id === 'rolltop_200' ? (a.masse_mm.verkleidung_oben / 1000 - 0.08) : (a.masse_mm?.achshoehe ?? 385) / 1000, l = Math.hypot(bandZone, yW);
-    const bd = new THREE.Mesh(new THREE.BoxGeometry(l, 0.003, 0.025), matte(0xd8d8d4, 0.7));
-    bd.position.set(lamEnde + bandZone / 2, (0.025 + yW) / 2, z); bd.rotation.z = Math.atan2(yW - 0.025, bandZone); group.add(bd);
+  // Lamellen schwimmend auf dem Wasser (beim Oval an den Rundungen kürzer)
+  if (t < 0.985) group.add(lamellen(lamStart, xWasser, breiteBei, lamHex, yL, solarLamelle));
+  // Verbindung zur Welle: Startpunkt auf dem Wasser, Endpunkt an der beckenseitigen Seite der Rolle
+  const dx = xa - rr - xWasser, dy = wy - yL, lang = Math.hypot(dx, dy), winkel = Math.atan2(dy, dx), wb = breiteBei(xWasser);
+  if (t <= 0.02) {
+    // ganz abgerollt: nur die kurzen Bänder zwischen letzter Lamelle und Welle
+    const anzBaender = a.baender_abgerollt ?? 5;
+    for (let k = 0; k < anzBaender; k++) {
+      const z = -wb / 2 + 0.25 + (k * (wb - 0.5)) / Math.max(anzBaender - 1, 1);
+      const bd = new THREE.Mesh(new THREE.BoxGeometry(lang, 0.003, 0.025), matte(0xd8d8d4, 0.7));
+      bd.position.set(xWasser + dx / 2, yL + dy / 2, z); bd.rotation.z = winkel; group.add(bd);
+    }
+  } else if (t < 0.985) {
+    // teilweise aufgerollt: die Lamellen selbst steigen als Schürze vom Wasser zur Rolle hoch (keine Bänder sichtbar)
+    const schuerze = lamellen(0, lang, wb, lamHex, 0, solarLamelle);
+    schuerze.position.set(xWasser, yL, 0); schuerze.rotation.z = winkel; group.add(schuerze);
   }
+  // ganz aufgerollt: alles auf der Rolle, keine Bänder
   group.traverse((ob) => { if (ob.isMesh) ob.castShadow = true; });
   return group;
 }

@@ -44,6 +44,9 @@ export function konfigLesen(text, daten, vorlage) {
   if (!pool) throw new Error('Der Beckentyp aus der Datei ist in den aktuellen Produktdaten nicht mehr vorhanden.');
   const neu = structuredClone(vorlage);
   for (const k of Object.keys(vorlage)) if (k in z && typeof z[k] === typeof vorlage[k] && z[k] !== null) neu[k] = z[k];
+  // ältere Dateien: "premiumSkimmer: true" → Premium Skimmer (seit 2026-12-04 Auswahl aus drei Skimmern)
+  if (!('skimmer' in z) && z.premiumSkimmer === true && 'skimmer' in neu) neu.skimmer = 'premium_skimmer';
+  if ('skimmer' in neu && !daten.zubehoer[neu.skimmer]) neu.skimmer = vorlage.skimmer;
   if (!Number.isInteger(neu.groesseIdx) || neu.groesseIdx < 0 || neu.groesseIdx >= pool.groessen.length) neu.groesseIdx = 0;
   if (!Number.isInteger(neu.ledAnzahl) || neu.ledAnzahl < 1 || neu.ledAnzahl > 4) neu.ledAnzahl = 2;
   return neu;

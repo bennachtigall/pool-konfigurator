@@ -137,6 +137,18 @@ function treppenBreite(art, m, r) {
 /** Lage der Leiter an der Schmalseite: mittig, etwas zur gewählten Seite versetzt (Platz für die Einlaufdüsen). */
 export function leiterZ(m, seite) { return (seite === 'rechts' ? 1 : -1) * Math.min(0.15, m.B / 12); }
 
+// Lage der Leiterholme (Abstand von der Beckenwand, + = ins Becken): Bodenhülse außen im Rand und senkrechter Holm im Becken
+export const LEITER_HUELSE = -0.30, LEITER_HOLM_INNEN = 0.11;
+/** Punkte (x, z), an denen die Leiterrohre auf Höhe des Beckenrands stehen – für Aussparungen in Abdeckungen. */
+export function leiterRohre(m, seite, r) {
+  const breite = r?.leiter?.breite_m ?? 0.5, zc = leiterZ(m, seite), w = endpunkt(m, -1, zc);
+  const pkt = [];
+  for (const q of [-breite / 2, breite / 2]) for (const innen of [LEITER_HUELSE, LEITER_HOLM_INNEN]) {
+    pkt.push([w.x + w.nx * innen - w.nz * q, w.z + w.nz * innen + w.nx * q]);
+  }
+  return pkt;
+}
+
 /** Freie Abschnitte in [von, bis] ohne die gesperrten Bereiche. */
 function freieAbschnitte(von, bis, gesperrt) {
   let teile = [[von, bis]];
@@ -246,7 +258,7 @@ const HOCH = new THREE.Vector3(0, 1, 0);
  * Baut das Becken.
  * cfg: { pool, groesse, wandHex, rauigkeit, einstieg, seite, richtwerte, einbauHex,
  *        spiegelWasser, spiegelAufloesung, sonne (Richtung), himmel (Funktion → Hintergrund für die Spiegelung),
- *        mitRand, premiumSkimmer: {hex}|null, led: {typ, anzahl}|null }
+ *        mitRand, skimmer: {typ: 'standard'|'high_level'|'premium', hex, metall}, led: {typ, anzahl}|null }
  */
 export function buildPool(cfg) {
   const m = masse(cfg.pool, cfg.groesse);
@@ -350,9 +362,19 @@ export function buildPool(cfg) {
       t.position.x += -o.nz * dx; t.position.z += o.nx * dx;
     }
   };
+  const sk = cfg.skimmer ?? { typ: 'standard' };
+  // Premium Skimmer (Datenblatt-Bilder): breiter Einschub mit kräftigem Rahmen in Einschubfarbe direkt unter dem
+  // Randstein, darin eine breite, flache dunkle Öffnung, die bis unter den Wasserspiegel reicht.
+  const einschubMat = new THREE.MeshStandardMaterial({ color: sk.hex ?? '#f2f2f0', roughness: sk.metall ? 0.3 : 0.55, metalness: sk.metall ? 0.75 : 0 });
   for (const o of orte.skimmer) {
-    if (cfg.premiumSkimmer) rahmenUm(o, 0.50, 0.03, -0.035, 0.008);       // High-Level-Skimmer: langer, schmaler Schlitz direkt unter dem Rand
-    else rahmenUm(o, 0.30, 0.10, WS + 0.01, 0.015);                         // Standard: Öffnung auf Wasserhöhe, schmaler Rahmen
+    if (sk.typ === 'high_level') rahmenUm(o, 0.50, 0.03, -0.035, 0.008);  // High-Level-Skimmer: langer, schmaler Schlitz direkt unter dem Rand
+    else if (sk.typ === 'premium') {
+      const bE = 0.46, hE = 0.13, yE = -0.005 - hE / 2;                     // Einschub außen 46 × 13 cm, Oberkante unter dem Randstein
+      anWand(new THREE.Mesh(new THREE.BoxGeometry(bE, hE, 0.02), einschubMat), o, 0.006, yE);
+      const bO = 0.38, hO = 0.075, yO = yE + 0.012;                         // Öffnung, leicht nach oben versetzt
+      anWand(new THREE.Mesh(new THREE.BoxGeometry(bO, hO, 0.024), dunkel), o, 0.007, yO);
+      const lippe = new THREE.Mesh(new THREE.BoxGeometry(bO - 0.02, 0.012, 0.03), einschubMat); anWand(lippe, o, 0.012, yO - hO / 2 + 0.006); // untere Kante (Wehr)
+    } else rahmenUm(o, 0.30, 0.10, WS + 0.01, 0.015);                       // Standard: Öffnung auf Wasserhöhe, schmaler Rahmen
   }
   // Einlaufdüsen gegenüber dem Skimmer, Treppe/Leiter werden ausgespart
   const belegung = einstiegsBelegung(m, cfg.einstieg, cfg.seite, cfg.richtwerte);
@@ -435,19 +457,23 @@ function baueLeiter(group, m, seite, r, edelstahl) {
   const w = endpunkt(m, -1, zc), nx = w.nx, nz = w.nz;         // Wandpunkt und Richtung ins Becken
   const tx = -nz, tz = nx;                                      // entlang der Wand
   const P = (innen, y, quer) => new THREE.Vector3(w.x + nx * innen + tx * quer, y, w.z + nz * innen + tz * quer);
-  const unten = -Math.min(T - 0.15, 1.25), rohr = 0.021, iv = 0.11;  // iv: Abstand der senkrechten Holme von der Wand
+  const unten = -Math.min(T - 0.15, 1.25), rohr = 0.021, iv = LEITER_HOLM_INNEN, ha = LEITER_HUELSE; // iv: Abstand der senkrechten Holme von der Wand
   const schwarz = new THREE.MeshStandardMaterial({ color: 0x151719, roughness: 0.6 });
   for (const q of [-lr.breite_m / 2, lr.breite_m / 2]) {
     const c = new THREE.CurvePath(), L = (a, b) => c.add(new THREE.LineCurve3(a, b)), Q = (a, k, b) => c.add(new THREE.QuadraticBezierCurve3(a, k, b));
-    L(P(-0.30, 0.0, q), P(-0.30, 0.55, q));                                         // aus der Bodenhülse senkrecht hoch
-    Q(P(-0.30, 0.55, q), P(-0.30, 0.90, q), P(-0.12, 0.86, q));                     // großer Bogen oben
-    L(P(-0.12, 0.86, q), P(iv - 0.03, 0.24, q));                                    // schräg zur Wand hin abfallend
-    Q(P(iv - 0.03, 0.24, q), P(iv, 0.16, q), P(iv, 0.06, q));                       // in die Senkrechte
-    L(P(iv, 0.06, q), P(iv, unten + 0.08, q));                                      // senkrecht ins Becken
+    // Form nach Produktbild (weite Tiefbeckenleiter): hinten senkrecht aus der Bodenhülse, oben enger Haarnadelbogen,
+    // dann gerade schräg nach vorn bis knapp über den Rand und senkrecht ins Becken
+    const hb = 0.70, r0 = 0.08, xa2 = ha + 2 * r0;                                  // Höhe Bogenansatz, Bogenradius
+    const schraeg = new THREE.Vector2(iv - 0.02 - xa2, 0.16 - hb).normalize();      // Richtung der Schräge
+    L(P(ha, 0.0, q), P(ha, hb, q));                                                 // aus der Bodenhülse senkrecht hoch
+    c.add(new THREE.CubicBezierCurve3(P(ha, hb, q), P(ha, hb + r0 * 1.33, q),        // enger Haarnadelbogen oben
+      P(xa2 - schraeg.x * r0 * 1.33, hb - schraeg.y * r0 * 1.33, q), P(xa2, hb, q))); // Ende tangential in die Schräge
+    L(P(xa2, hb, q), P(iv - 0.02, 0.16, q));                                        // gerade schräg nach vorn
+    Q(P(iv - 0.02, 0.16, q), P(iv, 0.11, q), P(iv, 0.04, q));                       // in die Senkrechte
+    L(P(iv, 0.04, q), P(iv, unten + 0.08, q));                                      // senkrecht ins Becken
     Q(P(iv, unten + 0.08, q), P(iv, unten - 0.02, q), P(0.03, unten, q));           // J-Fuß zurück zur Wand
     group.add(new THREE.Mesh(new THREE.TubeGeometry(c, 96, rohr, 12), edelstahl));
-    const rosette = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.046, 0.012, 20), edelstahl); rosette.position.copy(P(-0.30, 0.026, q)); group.add(rosette);
-    const huelse = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.03, 16), schwarz); huelse.position.copy(P(-0.30, 0.04, q)); group.add(huelse);
+    const rosette = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.046, 0.012, 20), edelstahl); rosette.position.copy(P(ha, 0.026, q)); group.add(rosette);
     const puffer = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 8), schwarz); puffer.position.copy(P(0.02, unten, q)); group.add(puffer);
   }
   // Flache Trittstufen (Edelstahl, ca. 8 cm tief) mit schwarzen Endkappen, Abstand ca. 25 cm

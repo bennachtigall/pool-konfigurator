@@ -3,7 +3,7 @@
 // Läuft komplett lokal: lädt nur ../daten/poolmaris-konfiguration.json und lib/three*.js.
 import * as THREE from 'three';
 import { OrbitControls } from './lib/OrbitControls.js';
-import { buildPool, masse, umrissPunkte, flaecheGeo, skimmerAnzahl, duesenOrte, duesenAnzahl, einstiegsBelegung, ledOrte, wandOrte, leiterZ } from './pool.js';
+import { buildPool, masse, umrissPunkte, flaecheGeo, skimmerAnzahl, duesenOrte, duesenAnzahl, einstiegsBelegung, ledOrte, wandOrte, leiterRohre } from './pool.js';
 import { baueKoerper } from './koerper.js';
 import { baueUmgebungen } from './umgebung.js';
 import { wasserNormal, kontaktSchatten, fotoLicht } from './materialien.js';
@@ -26,7 +26,7 @@ import { baueUmrandung, steinMasse, baueWpc } from './umrandung.js';
 import { baueUeberdachung, waehleGroesse } from './ueberdachung.js';
 import { baueAbdeckung, saftyGroesse } from './abdeckung.js';
 import { speichereDatei, dateiname, exportiereGLB, konfigAlsText, konfigLesen } from './export.js';
-import { umrandungStatus, ueberdachungStatus, abdeckungStatus, ausfuehrungStatus, ledListe, skimmerStatus } from './regeln.js';
+import { umrandungStatus, ueberdachungStatus, abdeckungStatus, ausfuehrungStatus, ledListe, skimmerStatus, skimmerListe } from './regeln.js';
 
 const DATEN_URL = '../daten/poolmaris-konfiguration.json';
 const $ = (id) => document.getElementById(id);
@@ -629,7 +629,7 @@ const zustand = {
   duesen: '2_oben', // Einlaufdüsen: '2_oben' (Standard) oder '4_quadrat'
   led: '', ledAnzahl: 2, ledSeite: 'lang_a', ledLage: 0.5, // Beleuchtung meist an einer Seite, Lage verschiebbar
   schnitt: 'aus', schnittLage: 0.5, // 'aus' | 'quer' | 'laengs'
-  premiumSkimmer: false, skimmerFarbe: 'weiss',
+  skimmer: 'standard_skimmer', skimmerFarbe: 'weiss', // Skimmer-Typ = Schlüssel in daten.zubehoer
   ueberdachung: '', ueProfil: '', ueSchiene: 'links', ueOeffnung: 0, abOeffnung: 0, // Öffnungsgrade 0 (zu) bis 1 (offen)
   abdeckung: '', ab: {},
   umgebung: 'rasen', // 'rasen' (Garten), 'frei' (freies 3D-Modell ohne Rasen) oder 'foto' (Kundengarten-Foto)
@@ -646,6 +646,13 @@ const szene = { pool: null, rand: null, wpc: null, ue: null, ab: null, sockel: n
 const VOLLE_BREITE = ['stufen_volle_breite', 'durchgehende_treppe', 'stufenanlage'];
 const poolDaten = () => daten.pools.find((p) => p.id === zustand.poolId);
 const name = (id) => daten.bezeichnungen[id] || id;
+/** Wasserspiegel (m, negativ = unter der Beckenkante) je nach gewähltem Skimmer. */
+const wasserstand = () => -(daten.zubehoer[zustand.skimmer] ?? daten.zubehoer.standard_skimmer).wasserstand_unter_kante_cm / 100;
+/** Darstellung des Skimmers für pool.js / umrandung.js: Typ und Farbe des Einschubs (nur Premium). */
+const skimmerDarstellung = () => ({
+  typ: zustand.skimmer.replace('_skimmer', ''), // 'standard' | 'high_level' | 'premium'
+  hex: daten.farben_3d.skimmer_einschub?.[zustand.skimmerFarbe] ?? '#f2f2f0', metall: zustand.skimmerFarbe === 'edelstahl',
+});
 const hexVon = (id) => {
   const f = daten.farben_3d;
   return f.umrandung[id] || f.profil[id] || f.lamellen[id] || f.verkleidung_bank[id] || '#cccccc';
@@ -673,7 +680,7 @@ function pruefe() {
 
   const { liste } = ledListe(daten, pool);
   if (zustand.led && !liste.some((l) => l.id === zustand.led)) zustand.led = '';
-  if (zustand.premiumSkimmer && !skimmerStatus(daten, pool).ok) zustand.premiumSkimmer = false;
+  if (!daten.zubehoer[zustand.skimmer] || !skimmerStatus(daten, pool, zustand.skimmer).ok) zustand.skimmer = 'standard_skimmer';
   if (zustand.ledSeite === 'kurz_einstieg' && VOLLE_BREITE.includes(zustand.einstieg)) zustand.ledSeite = 'lang_a'; // dort liegen die Stufen
   if ((zustand.umgebung === 'foto' || zustand.umgebung === 'ki') && zustand.schnitt !== 'aus') zustand.schnitt = 'aus';
   if (zustand.schnitt !== 'aus') {
@@ -752,7 +759,7 @@ function neuBauen(kameraZuruecksetzen = false, panelNeuZeichnen = true) {
   const g = pool.groessen[zustand.groesseIdx];
   const istPP = pool.id === 'pp_pool';
   const wandHex = istPP ? daten.farben_3d.pp_platten[zustand.farbe].hex : daten.farben_3d.folie[zustand.farbe].hex;
-  const ws = -(zustand.premiumSkimmer ? daten.zubehoer.premium_skimmer.wasserstand_unter_kante_cm : daten.zubehoer.standard_skimmer.wasserstand_unter_kante_cm) / 100;
+  const ws = wasserstand();
   const wasserHex = (istPP ? daten.farben_3d.pp_platten : daten.farben_3d.folie)[zustand.farbe].wasser_hex;
   const led = zustand.led ? ledListe(daten, pool).liste.find((l) => l.id === zustand.led) : null;
 
@@ -768,13 +775,13 @@ function neuBauen(kameraZuruecksetzen = false, panelNeuZeichnen = true) {
     skimmerAnzahl: skimmerAnzahl(m, daten.skimmer_regel),
     // Premium Skimmer: Wasser 5,5 cm unter der Kante (Datenblatt); Standard-Skimmer sitzt tiefer
     wasserstand: ws, wasserHex,
-    premiumSkimmer: zustand.premiumSkimmer ? { hex: hexVon(zustand.skimmerFarbe) } : null,
+    skimmer: skimmerDarstellung(),
     led: led ? { hex: daten.farben_3d.led[led.farbe], anzahl: zustand.ledAnzahl, seite: zustand.ledSeite, lage: zustand.ledLage } : null,
   }));
 
   {
     const u = daten.umrandungen.find((x) => x.id === zustand.umrandung);
-    ersetze('rand', baueUmrandung(pool, g, u, hexVon(zustand.umrandungFarbe), wandOrte(m, skimmerAnzahl(m, daten.skimmer_regel)).skimmer).group);
+    ersetze('rand', baueUmrandung(pool, g, u, hexVon(zustand.umrandungFarbe), wandOrte(m, skimmerAnzahl(m, daten.skimmer_regel)).skimmer, skimmerDarstellung()).group);
     ersetze('wpc', zustand.wpc ? baueWpc(m, daten.wpc_terrasse, rand, daten.farben_3d.wpc[zustand.wpcFarbe].hex) : null);
   }
   ersetze('kontakt', null); // kein dunkler Schattensaum neben den Randsteinen
@@ -813,7 +820,7 @@ function neuBauen(kameraZuruecksetzen = false, panelNeuZeichnen = true) {
 
   if (zustand.abdeckung) {
     const a = daten.abdeckungen.find((x) => x.id === zustand.abdeckung);
-    const o = { ...zustand.ab, oeffnung: zustand.abOeffnung, leiterZ: /leiter/.test(zustand.einstieg) ? leiterZ(m, zustand.seite) : undefined };
+    const o = { ...zustand.ab, oeffnung: zustand.abOeffnung, wasserstand: ws, leiterRohre: /leiter/.test(zustand.einstieg) ? leiterRohre(m, zustand.seite, daten.treppen._richtwerte) : undefined };
     ersetze('ab', baueAbdeckung(a, m, rand || 0.12, o, {
       terrasse: daten.farben_3d.terrasse, lamellen: Object.fromEntries(Object.entries(daten.farben_3d.lamellen)),
       profil: daten.farben_3d.profil, verkleidung_bank: daten.farben_3d.verkleidung_bank,
@@ -1020,9 +1027,8 @@ function zeichnePanel() {
 
   // --- Zubehör ---
   const { liste: leds, grundNicht } = ledListe(daten, pool);
-  const sk = skimmerStatus(daten, pool);
-  const skz = daten.zubehoer.premium_skimmer;
-  root.append(abschnitt(['Zubehör', [zustand.led ? `${zustand.ledAnzahl}× ${leds.find((l) => l.id === zustand.led)?.name ?? 'LED'}` : 'ohne LED', zustand.premiumSkimmer ? 'Premium Skimmer' : 'Standard-Skimmer'].join(' · ')],
+  const skListe = skimmerListe(daten, pool), skz = daten.zubehoer[zustand.skimmer];
+  root.append(abschnitt(['Zubehör', [zustand.led ? `${zustand.ledAnzahl}× ${leds.find((l) => l.id === zustand.led)?.name ?? 'LED'}` : 'ohne LED', skz.name].join(' · ')],
     leds.length
       ? [auswahl('Beleuchtung', [{ wert: '', text: 'Ohne LED' }, ...leds.map((l) => ({ wert: l.id, text: l.name }))], zustand.led, (v) => setze('led', v)),
         zustand.led ? [
@@ -1032,9 +1038,11 @@ function zeichnePanel() {
       : [el('label', { textContent: 'Beleuchtung' }), el('select', { disabled: true }, new Option('Nicht verfügbar')), el('ul', { className: 'gruende' }, el('li', { textContent: grundNicht }))],
     hinweis(`${skimmerAnzahl(m, daten.skimmer_regel)} Skimmer, ${daten.skimmer_regel.position}.${skimmerAnzahl(m, daten.skimmer_regel) === 2 ? ' ' + daten.skimmer_regel.anzeige : ''}`),
     auswahl('Einlaufdüsen', Object.entries(daten.einlaufduesen_regel.anordnungen ?? { '2_oben': '2 Düsen oben' }).map(([wert, text]) => ({ wert, text })), zustand.duesen, (v) => setze('duesen', v)),
-    schalter('poolmaris Premium Skimmer (fast unsichtbare Öffnung)', zustand.premiumSkimmer, (v) => setze('premiumSkimmer', v), sk.ok, sk.grund),
-    zustand.premiumSkimmer ? [el('label', { textContent: 'Farbe Einschub / Deckel' }),
-      farbknoepfe(skz.einschub_deckel_farben, zustand.skimmerFarbe, hexVon, (id) => setze('skimmerFarbe', id))] : ''));
+    auswahl('Skimmer', skListe.map((k) => ({ wert: k.id, text: k.name, ok: k.ok, grund: k.grund })), zustand.skimmer, (v) => setze('skimmer', v)),
+    hinweis(`Wasserstand ${komma(skz.wasserstand_unter_kante_cm)} cm unter der Beckenkante.`),
+    skz.einschub_deckel_farben ? [el('label', { textContent: 'Farbe Einschub / Deckel' }),
+      farbknoepfe([...skz.einschub_deckel_farben, ...(skz.einschub_optional ? [skz.einschub_optional] : [])], zustand.skimmerFarbe,
+        (id) => daten.farben_3d.skimmer_einschub?.[id] ?? hexVon(id), (id) => setze('skimmerFarbe', id))] : ''));
 
   // --- Überdachung ---
   const ueOpt = daten.ueberdachungen.map((u) => { const st = ueberdachungStatus(u, pool, m, rand); return { wert: u.id, text: u.name, ok: st.ok, grund: st.grund }; });
@@ -1550,7 +1558,7 @@ async function glbSpeichern() {
     const pool = poolDaten(), m = masse(pool, pool.groessen[zustand.groesseIdx]);
     const rand = zustand.umrandung ? steinMasse(daten.umrandungen.find((x) => x.id === zustand.umrandung)).b : 0.12;
     const led = zustand.led ? ledListe(daten, pool).liste.find((l) => l.id === zustand.led) : null;
-    const koerper = szene.sockel || baueKoerper(m, pool.aufbau, rand, technikAussen(pool, m, -(zustand.premiumSkimmer ? daten.zubehoer.premium_skimmer.wasserstand_unter_kante_cm : daten.zubehoer.standard_skimmer.wasserstand_unter_kante_cm) / 100, led));
+    const koerper = szene.sockel || baueKoerper(m, pool.aufbau, rand, technikAussen(pool, m, wasserstand(), led));
     const teile = [szene.pool, szene.rand, szene.ue, szene.ab, koerper].filter(Boolean);
     speichereDatei(dateiname(zustand.poolId, 'glb'), await exportiereGLB(teile));
     if (!szene.sockel) leereGruppe(koerper);
@@ -1593,7 +1601,7 @@ function sammleAuswahl() {
 
   const led = zustand.led ? ledListe(daten, pool).liste.find((l) => l.id === zustand.led) : null;
   A('Zubehör', [['Beleuchtung', led ? `${led.name}, ${zustand.ledAnzahl} Stück, ${ledSeiten(pool).find((x) => x.wert === zustand.ledSeite).text}` : 'Ohne LED'],
-    ['Skimmer', `${skimmerAnzahl(m, daten.skimmer_regel)} × ` + (zustand.premiumSkimmer ? `poolmaris Premium Skimmer, Einschub/Deckel ${name(zustand.skimmerFarbe)}` : 'Standard-Skimmer (im Set)')],
+    ['Skimmer', `${skimmerAnzahl(m, daten.skimmer_regel)} × ` + (daten.zubehoer[zustand.skimmer].einschub_deckel_farben ? `${daten.zubehoer[zustand.skimmer].name}, Einschub/Deckel ${name(zustand.skimmerFarbe)}` : daten.zubehoer[zustand.skimmer].name)],
     ['Einlaufdüsen', daten.einlaufduesen_regel.anordnungen?.[zustand.duesen] ?? `${duesenAnzahl(zustand.duesen)} Stück`],
     ['Im Set enthalten', (pool.im_set_enthalten || []).join(', ')]]);
 

@@ -25,7 +25,7 @@ export function umrandungsFarbe(daten, f) {
  * Baut die Umrandung.
  * Rückgabe: { group, breite } – "breite" ist die Steinbreite (Abstand Becken bis Außenkante).
  */
-export function baueUmrandung(pool, groesse, u, hex, skimmerOrte = null) {
+export function baueUmrandung(pool, groesse, u, hex, skimmerOrte = null, skimmer = null) {
   const m = masse(pool, groesse);
   const st = steinMasse(u);
   const bw = st.b;
@@ -82,27 +82,54 @@ export function baueUmrandung(pool, groesse, u, hex, skimmerOrte = null) {
     group.add(fugen);
   }
 
-  // Über dem Skimmer: dezente Fuge in Skimmergröße – als könnte man den Stein dort herausheben
+  // Über dem Skimmer. Standard und High-Level: nur eine dezente Fuge in Skimmergröße, als könnte man den Stein dort
+  // herausheben. Premium Skimmer (Datenblatt-Bilder): bündiger Deckel, mit dem Randmaterial gefüllt, schmaler Rahmen
+  // in Einschubfarbe und ein dunkler Griffschlitz am äußeren Ende.
+  // Lokale Achsen: x entlang der Wand, z von der Wand weg nach außen.
+  const premium = skimmer?.typ === 'premium';
+  const deckelMat = premium ? new THREE.MeshStandardMaterial({ color: skimmer.hex, roughness: skimmer.metall ? 0.3 : 0.55, metalness: skimmer.metall ? 0.75 : 0 }) : null;
+  const schlitzMat = new THREE.MeshStandardMaterial({ color: 0x15191c, roughness: 0.8 });
   for (const o of skimmerOrte ?? []) {
-    const rahmen = new THREE.Group(), w = 0.42, t = Math.min(0.26, bw - 0.03), d = 0.004;
+    const rahmen = new THREE.Group();
+    const w = premium ? 0.34 : 0.42, t = premium ? Math.min(0.27, bw - 0.03) : Math.min(0.26, bw - 0.03);
+    const d = premium ? 0.008 : 0.004, linienMat = premium ? deckelMat : fugeMat;
     for (const [sx, sz, lx, lz] of [[0, -t / 2, w, d], [0, t / 2, w, d], [-w / 2, 0, d, t], [w / 2, 0, d, t]]) {
-      const linie = new THREE.Mesh(new THREE.BoxGeometry(lx, 0.002, lz), fugeMat); linie.position.set(sx, 0, sz); rahmen.add(linie);
+      const linie = new THREE.Mesh(new THREE.BoxGeometry(lx, premium ? 0.003 : 0.002, lz), linienMat); linie.position.set(sx, 0, sz); rahmen.add(linie);
+    }
+    if (premium) { // Griffschlitz am äußeren Ende, mit Rahmen
+      const sl = 0.16, sb = 0.022, sz = t / 2 - 0.045;
+      const schlitz = new THREE.Mesh(new THREE.BoxGeometry(sl, 0.0035, sb), schlitzMat); schlitz.position.set(0, 0, sz); rahmen.add(schlitz);
+      for (const [px, pz, lx, lz] of [[0, sz - sb / 2 - 0.004, sl + 0.016, 0.008], [0, sz + sb / 2 + 0.004, sl + 0.016, 0.008], [-sl / 2 - 0.004, sz, 0.008, sb], [sl / 2 + 0.004, sz, 0.008, sb]]) {
+        const r = new THREE.Mesh(new THREE.BoxGeometry(lx, 0.004, lz), deckelMat); r.position.set(px, 0, pz); rahmen.add(r);
+      }
     }
     rahmen.position.set(o.x - o.nx * (bw / 2), obenY + 0.0006, o.z - o.nz * (bw / 2));
-    rahmen.rotation.y = Math.atan2(o.nx, o.nz) + Math.PI / 2;
+    rahmen.rotation.y = Math.atan2(-o.nx, -o.nz);
     group.add(rahmen);
   }
   return { group, breite: bw };
 }
 
-/** Dielen-Textur (Graustufen, wird mit der Farbe multipliziert): Längsrillen, leichte Maserung, Fugen. */
+/**
+ * Dielen-Textur (Graustufen, wird mit der Farbe multipliziert): 4 Dielen nebeneinander, Höhe = 4 Dielenlängen.
+ * Jede Diele hat Längsrillen und leichte Maserung; die Stöße (Brettenden) liegen je Reihe versetzt
+ * (Versatz 0 · ½ · ¼ · ¾ Brettlänge), so wie WPC-Dielen verlegt werden.
+ */
 function dielenTextur() {
-  const c = document.createElement('canvas'); c.width = 64; c.height = 512; const g = c.getContext('2d');
-  g.fillStyle = '#e6e6e6'; g.fillRect(0, 0, 64, 512);
-  for (let x = 8; x < 58; x += 8) { g.fillStyle = 'rgba(0,0,0,.08)'; g.fillRect(x, 0, 2, 512); }   // Rillen der WPC-Diele
-  g.fillStyle = 'rgba(0,0,0,.75)'; g.fillRect(60, 0, 4, 512);                                    // Fuge zur nächsten Diele
-  for (let y = 0; y < 512; y += 256) { g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, y, 60, 2); } // Stoß alle 4 m
-  for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.05})`; g.fillRect(Math.random() * 64, Math.random() * 512, 1, 20 + Math.random() * 80); }
+  const c = document.createElement('canvas'); c.width = 256; c.height = 1024; const g = c.getContext('2d');
+  const bl = 256, versatz = [0, 0.5, 0.25, 0.75];                                               // 1 Brettlänge = 256 px
+  for (let k = 0; k < 4; k++) {
+    const x0 = k * 64;
+    g.fillStyle = '#e6e6e6'; g.fillRect(x0, 0, 64, 1024);
+    for (let x = 8; x < 58; x += 8) { g.fillStyle = 'rgba(0,0,0,.08)'; g.fillRect(x0 + x, 0, 2, 1024); } // Rillen der WPC-Diele
+    g.fillStyle = 'rgba(0,0,0,.75)'; g.fillRect(x0 + 60, 0, 4, 1024);                          // Fuge zur nächsten Diele
+    for (let y = versatz[k] * bl; y < 1024; y += bl) {                                         // Stoß am Brettende (versetzt)
+      const ton = 225 + Math.random() * 25; g.fillStyle = `rgb(${ton},${ton},${ton})`; g.globalCompositeOperation = 'multiply';
+      g.fillRect(x0, y + 2, 60, bl - 2); g.globalCompositeOperation = 'source-over';           // jedes Brett leicht anders im Ton
+      g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(x0, y, 60, 2);
+    }
+  }
+  for (let i = 0; i < 120; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.05})`; g.fillRect(Math.random() * 256, Math.random() * 1024, 1, 20 + Math.random() * 80); }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
@@ -120,7 +147,7 @@ export function baueWpc(m, r, off, hex) {
   const platte = (shape, m2, uvLaengs) => { // flache Platte; UVs in Metern, Dielen entlang x (uvLaengs) oder z
     const geo = new THREE.ExtrudeGeometry(shape, { depth: dicke, bevelEnabled: false, curveSegments: 48 }).rotateX(-Math.PI / 2);
     const p = geo.attributes.position, uv = geo.attributes.uv;
-    for (let i = 0; i < p.count; i++) uv.setXY(i, (uvLaengs ? p.getZ(i) : p.getX(i)) / (r.diele_breite_m + r.fuge_m), (uvLaengs ? p.getX(i) : p.getZ(i)) / 8);
+    for (let i = 0; i < p.count; i++) uv.setXY(i, (uvLaengs ? p.getZ(i) : p.getX(i)) / (4 * (r.diele_breite_m + r.fuge_m)), (uvLaengs ? p.getX(i) : p.getZ(i)) / (4 * (r.diele_laenge_m ?? 2)));
     const mesh = new THREE.Mesh(geo, [m2, kante]); mesh.position.y = oben - dicke; mesh.receiveShadow = true; return mesh;
   };
   const rb = r.rahmen_breite_m, dw = r.diele_breite_m, fg = r.fuge_m;

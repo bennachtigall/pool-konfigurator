@@ -32,16 +32,17 @@ export function waehleGroesse(u, m, randBreite) {
  * Querschnitt eines Elements als Linienzug in der Ebene (z = quer, y = Höhe), von Fuß zu Fuß.
  *  bogen                 Azure Flat Compact: Kreisbogen direkt ab der Schiene
  *  bogen_mit_seitenwand  Parade High: senkrechte Glas-Seitenwände (gut halbe Höhe), darüber ein sehr flacher Bogen
- *  flach_mit_seitenwand  Parade Low: niedrige senkrechte Seitenwände, Dach fast flach (besonders niedrig)
+ *  flach_mit_seitenwand  Parade Low: senkrechte Seitenwände, Dach praktisch eben (nur ca. 4 cm Wölbung)
  * Rückgabe { pts, hw }: hw = Höhe der Seitenwand (Traufe), 0 beim reinen Bogen.
  */
-const SEITENWAND = { bogen_mit_seitenwand: 0.58, flach_mit_seitenwand: 0.74 }; // Anteil der Seitenwand an der Höhe (nach Datenblatt-Fotos)
+// Seitenwand als Anteil der Höhe (Parade High, nach Datenblatt-Foto) bzw. feste Dachwölbung in m (Parade Low, Wunsch 2026-12-04: flacher)
+const SEITENWAND = { bogen_mit_seitenwand: { anteil: 0.58 }, flach_mit_seitenwand: { stich_m: 0.04 } };
 function querschnitt(art, W, h) {
   const pts = [], bogen = (z0, z1, y0, stich, n = 20) => {
     for (let i = 0; i <= n; i++) { const t = i / n, z = z0 + (z1 - z0) * t; pts.push([z, y0 + stich * (1 - (2 * t - 1) ** 2)]); }
   };
-  const anteil = SEITENWAND[art];
-  if (anteil) { const hw = h * anteil; pts.push([-W / 2, 0]); bogen(-W / 2, W / 2, hw, h - hw); pts.push([W / 2, 0]); return { pts, hw }; }
+  const sw = SEITENWAND[art];
+  if (sw) { const hw = sw.stich_m ? h - sw.stich_m : h * sw.anteil; pts.push([-W / 2, 0]); bogen(-W / 2, W / 2, hw, h - hw); pts.push([W / 2, 0]); return { pts, hw }; }
   bogen(-W / 2, W / 2, 0, h, 28);
   return { pts, hw: 0 };
 }
@@ -127,15 +128,28 @@ export function baueUeberdachung(u, g, opts) {
         const z = f * Wi, y = hoeheBei(pts, z);
         const st = new THREE.Mesh(new THREE.BoxGeometry(elLen - 2 * qb, 0.012, 0.022), alu); st.position.set(0, y + 0.006, z); el.add(st);
       }
-      if (i === 0) for (const sz of [-1, 1]) { // Griff mittig am ersten Modul
-        const gr = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.025, 0.03), dunkel); gr.position.set(0, hw - 0.05, sz * (Wi / 2 + 0.01)); el.add(gr);
+      if (i === 0 && !flach) { // Parade High: Tür (Eingang) im ersten Modul, auf der Seite gegenüber der Schiene (Datenblatt)
+        const sz = opts.schiene === 'rechts' ? -1 : 1, zW = sz * (Wi / 2 + 0.004);
+        const tb = Math.min(0.8, elLen * 0.5), th = hw - 0.1, ty = 0.08 + th / 2, rb = 0.035;
+        const tuer = new THREE.Group();
+        for (const [dx, dy, lx, ly] of [[0, th / 2 - rb / 2, tb, rb], [0, -th / 2 + rb / 2, tb, rb], [-tb / 2 + rb / 2, 0, rb, th], [tb / 2 - rb / 2, 0, rb, th]]) {
+          const rp = new THREE.Mesh(new THREE.BoxGeometry(lx, ly, 0.03), profil); rp.position.set(dx, dy, 0); tuer.add(rp);
+        }
+        const griff = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.14, 0.03), alu); griff.position.set(tb / 2 - 0.09, 0, sz * 0.025); tuer.add(griff);
+        const schloss = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.02, 12).rotateX(Math.PI / 2), dunkel); schloss.position.set(tb / 2 - 0.09, -0.11, sz * 0.02); tuer.add(schloss);
+        for (const dy of [-th / 2 + 0.12, th / 2 - 0.12]) { const band = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.07, 0.035), dunkel); band.position.set(-tb / 2 - 0.005, dy, 0); tuer.add(band); } // Scharniere
+        tuer.position.set(0, ty, zW); el.add(tuer);
       }
     }
     const stirn = (sx) => { // Stirnwand: Scheibe im Querschnitt; Azure mit Pfosten und Tür, Parade glatt verglast
       const sh = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(z, y))); sh.closePath();
       const f = new THREE.Mesh(new THREE.ShapeGeometry(sh, 24).rotateY(Math.PI / 2), glas); f.position.x = sx * (elLen / 2 - 0.02); el.add(f);
-      if (parade) { // unteres Abschlussprofil quer
-        const ub = new THREE.Mesh(new THREE.BoxGeometry(qb, 0.05, Wi), profil); ub.position.set(sx * (elLen / 2 - qb / 2), 0.045, 0); el.add(ub);
+      if (parade) { // Stirnwand mit umlaufendem Rahmen: unteres Abschlussprofil, Riegel auf Traufhöhe, kräftige Eckpfosten
+        const xs = sx * (elLen / 2 - qb / 2);
+        const ub = new THREE.Mesh(new THREE.BoxGeometry(qb, 0.06, Wi), profil); ub.position.set(xs, 0.05, 0); el.add(ub);
+        if (!flach) { const riegel = new THREE.Mesh(new THREE.BoxGeometry(qb * 0.8, 0.035, Wi - 0.06), profil); riegel.position.set(xs, hw, 0); el.add(riegel); }
+        for (const sz of [-1, 1]) { const ep = new THREE.Mesh(new THREE.BoxGeometry(qb + 0.01, hw, 0.06), profil); ep.position.set(xs, hw / 2, sz * (Wi / 2 - 0.03)); el.add(ep); }
+        const kappe = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.03, Wi * 0.5), dunkel); kappe.position.set(sx * (elLen / 2 + 0.002), 0.05, 0); el.add(kappe); // Gummilippe unten
         return;
       }
       for (const pz of [-Wi / 6, Wi / 6]) {

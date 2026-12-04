@@ -557,6 +557,13 @@
       "rgb": "#59D3FF"
     },
     "_wasser_hinweis": "Wasserfarbe (wasser_hex) ist ein Richtwert aus qualitativen Aussagen in Ratgeber-/Händlerseiten (Recherche 2026-11-15), keine Messwerte: Blau = kräftiges klassisches Poolblau, Sand/Beige = helles, karibisches Türkis, Grau = neutraleres, weniger kräftiges Graublau. Bitte mit echten Fotos abgleichen.",
+    "skimmer_einschub": {
+      "weiss": "#F2F2F0",
+      "sand": "#D9CBA8",
+      "hellgrau": "#C9CDD0",
+      "anthrazit": "#3B3F43",
+      "edelstahl": "#C7CCCF"
+    },
     "wpc": {
       "grau": {
         "name": "Grau",
@@ -1387,7 +1394,8 @@
   ],
   "offene_punkte": [
     "Rundpool: Ist 'Hellgrau' dieselbe Folie wie 'Grau' bei den anderen Pools?",
-    "Azure Flat Compact Boxsystem: Modulanzahl je Größe (5/6/7) aus Kundenfotos abgeleitet – bestätigen."
+    "Azure Flat Compact Boxsystem: Modulanzahl je Größe (5/6/7) aus Kundenfotos abgeleitet – bestätigen.",
+    "High-Level-Skimmer: kein Datenblatt – Wasserstand (vorläufig 5,5 cm), passende Pools und Farben bestätigen."
   ],
   "zubehoer": {
     "led_weiss": {
@@ -1435,12 +1443,25 @@
       "einschub_optional": "edelstahl",
       "wasserstand_unter_kante_cm": 5.5,
       "deckel_befuellbar_mit_randmaterial_bis_cm": 2,
-      "darstellung_hinweis": "Schmale, fast unsichtbare Öffnung, Deckel mit Material der Umrandung gefüllt",
+      "darstellung_hinweis": "Laut Datenblatt-Bildern: breiter rechteckiger Einschub mit kräftigem Rahmen direkt unter dem Randstein, darin eine breite flache Öffnung bis unter den Wasserspiegel. Oben ein bündiger Deckel (mit Material der Umrandung gefüllt), schmaler Rahmen in Einschubfarbe und ein Griffschlitz am Ende.",
       "ueberlauf_ablassanschluss_mm": 32,
       "hauptanschluss_mm": 63,
       "korb_liter": 3.5,
       "fuer_text": "Folien- und Betonbecken",
       "grund_nicht": "Der Premium Skimmer ist für Folienbecken vorgesehen, nicht für den PP-Pool."
+    },
+    "high_level_skimmer": {
+      "name": "High-Level-Skimmer",
+      "fuer": [
+        "rundpool",
+        "ovalpool",
+        "systemsteinpool",
+        "kompaktpool"
+      ],
+      "wasserstand_unter_kante_cm": 5.5,
+      "darstellung_hinweis": "Langer, schmaler Schlitz direkt unter dem Randstein; im Randstein nur eine dezente Fuge, kein sichtbarer Deckel.",
+      "grund_nicht": "Der High-Level-Skimmer ist für Folienbecken vorgesehen, nicht für den PP-Pool.",
+      "_offen": "Kein Datenblatt vorhanden: Wasserstand, passende Pools und Farben sind vorläufig vom Premium Skimmer übernommen (2026-12-04)."
     },
     "standard_skimmer": {
       "name": "Standard-Skimmer (im Set)",
@@ -1482,6 +1503,7 @@
     "silber": "Silber",
     "hellgrau": "Hellgrau",
     "mittelgrau": "Mittelgrau",
+    "edelstahl": "Edelstahl",
     "beige": "Beige",
     "solar": "Solar",
     "solar_alu_look": "Solar Alu-Look (Polycarbonat)",
@@ -1500,6 +1522,11 @@
     "polywood_graphit": "Polywood graphit",
     "standard": "Standard (elektrisch)"
   },
+  "skimmer_auswahl": [
+    "standard_skimmer",
+    "high_level_skimmer",
+    "premium_skimmer"
+  ],
   "skimmer_regel": {
     "_hinweis": "Praxisregel vom Auftraggeber, Schwelle 24 m² am 2026-11-15 bestätigt.",
     "position": "an der Schmalseite, gegenüber dem Einstieg",
@@ -1544,6 +1571,8 @@
     "rahmen_breite_m": 0.3,
     "diele_breite_m": 0.145,
     "fuge_m": 0.006,
+    "diele_laenge_m": 2.0,
+    "_diele_laenge": "Ein WPC-Brett ist 2 m lang; Stöße versetzt verlegt (Wunsch 2026-12-04).",
     "terrasse_ueberstand_m": 1.8,
     "farben": [
       "grau",

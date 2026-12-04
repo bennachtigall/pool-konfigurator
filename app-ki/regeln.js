@@ -53,10 +53,19 @@ export function ledListe(daten, pool) {
   return { liste, grundNicht };
 }
 
-/** Premium Skimmer nur für die in "fuer" genannten Pools. */
-export function skimmerStatus(daten, pool) {
-  const z = daten.zubehoer.premium_skimmer;
-  return z.fuer.includes(pool.id) ? ok : nein(z.grund_nicht);
+/** Ein Skimmer-Typ (Schlüssel in "zubehoer") ist nur für die in "fuer" genannten Pools möglich; ohne "fuer" für alle. */
+export function skimmerStatus(daten, pool, id = 'premium_skimmer') {
+  const z = daten.zubehoer[id];
+  if (!z) return nein('Unbekannter Skimmer.');
+  return !z.fuer || z.fuer.includes(pool.id) ? ok : nein(z.grund_nicht);
+}
+
+/** Auswahlliste der Skimmer in der Reihenfolge aus "skimmer_auswahl": [{ id, name, ok, grund }]. */
+export function skimmerListe(daten, pool) {
+  return (daten.skimmer_auswahl ?? ['standard_skimmer', 'premium_skimmer']).map((id) => {
+    const st = skimmerStatus(daten, pool, id);
+    return { id, name: daten.zubehoer[id].name, ok: st.ok, grund: st.grund };
+  });
 }
 
 export { fmt };
