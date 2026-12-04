@@ -31,17 +31,27 @@ export function waehleGroesse(u, m, randBreite) {
 /**
  * Querschnitt eines Elements als Linienzug in der Ebene (z = quer, y = Höhe), von Fuß zu Fuß.
  *  bogen                 Azure Flat Compact: Kreisbogen direkt ab der Schiene
- *  bogen_mit_seitenwand  Parade High: kurze senkrechte Seitenwände, darüber ein flacher Bogen
- *  flach_mit_schraegen   Parade Low: schräge Seiten, oben fast flach (besonders niedrig)
+ *  bogen_mit_seitenwand  Parade High: senkrechte Glas-Seitenwände (gut halbe Höhe), darüber ein sehr flacher Bogen
+ *  flach_mit_seitenwand  Parade Low: niedrige senkrechte Seitenwände, Dach fast flach (besonders niedrig)
+ * Rückgabe { pts, hw }: hw = Höhe der Seitenwand (Traufe), 0 beim reinen Bogen.
  */
+const SEITENWAND = { bogen_mit_seitenwand: 0.58, flach_mit_seitenwand: 0.74 }; // Anteil der Seitenwand an der Höhe (nach Datenblatt-Fotos)
 function querschnitt(art, W, h) {
   const pts = [], bogen = (z0, z1, y0, stich, n = 20) => {
     for (let i = 0; i <= n; i++) { const t = i / n, z = z0 + (z1 - z0) * t; pts.push([z, y0 + stich * (1 - (2 * t - 1) ** 2)]); }
   };
-  if (art === 'bogen_mit_seitenwand') { const hw = h * 0.38; pts.push([-W / 2, 0]); bogen(-W / 2, W / 2, hw, h - hw); pts.push([W / 2, 0]); }
-  else if (art === 'flach_mit_schraegen') { const sb = Math.min(0.45, W * 0.14); pts.push([-W / 2, 0]); bogen(-W / 2 + sb, W / 2 - sb, h * 0.86, h * 0.14, 12); pts.push([W / 2, 0]); }
-  else bogen(-W / 2, W / 2, 0, h, 28);
-  return pts;
+  const anteil = SEITENWAND[art];
+  if (anteil) { const hw = h * anteil; pts.push([-W / 2, 0]); bogen(-W / 2, W / 2, hw, h - hw); pts.push([W / 2, 0]); return { pts, hw }; }
+  bogen(-W / 2, W / 2, 0, h, 28);
+  return { pts, hw: 0 };
+}
+/** Höhe des Querschnitts an der Stelle z (für Pfosten und Längsstöße). */
+function hoeheBei(pts, z) {
+  for (let k = 0; k < pts.length - 1; k++) {
+    const [z0, y0] = pts[k], [z1, y1] = pts[k + 1];
+    if (z1 !== z0 && (z0 - z) * (z1 - z) <= 0) return y0 + ((z - z0) / (z1 - z0)) * (y1 - y0); // senkrechte Wandstücke überspringen
+  }
+  return 0;
 }
 
 /** Fläche entlang x (Länge len) über einem Linienzug – die Polycarbonat-Scheibe. */
@@ -94,26 +104,42 @@ export function baueUeberdachung(u, g, opts) {
   const t = THREE.MathUtils.clamp(opts.oeffnung ?? 0, 0, 1);
   const pb = 0.05, pd = 0.05;                                     // Profil 5 × 5 cm (kantig)
 
+  const parade = art !== 'bogen';
+  const flach = art === 'flach_mit_seitenwand';
+  // Querprofile an den Modulenden: Parade Low hat breite, flache Profilbänder (Datenblatt-Foto)
+  const qb = flach ? 0.07 : 0.05, qd = flach ? 0.085 : 0.06;
   for (let i = 0; i < n; i++) {
     // Teleskop: jedes Modul etwas schmaler und niedriger als das vorige, damit es darunter passt
-    const Wi = W - i * 0.07, hi = hMax - i * (art === 'flach_mit_schraegen' ? 0.035 : 0.05);
-    const pts = querschnitt(art, Wi, hi);
+    const Wi = W - i * 0.07, hi = hMax - i * (flach ? 0.03 : 0.045);
+    const { pts, hw } = querschnitt(art, Wi, hi);
     const el = new THREE.Group();
     el.add(scheibe(pts, elLen - 0.02, glas));
-    for (const sx of [-1, 1]) el.add(profilZug(pts, sx * (elLen / 2 - pb / 2), pb, pd, profil));       // Bogenprofile an beiden Enden
+    for (const sx of [-1, 1]) el.add(profilZug(pts, sx * (elLen / 2 - qb / 2), parade ? qb : pb, parade ? qd : pd, profil)); // Querprofile an beiden Enden
     for (const sz of [-1, 1]) { // Fußprofile längs (kantig) mit Laufrollen
       const fuss = new THREE.Mesh(new THREE.BoxGeometry(elLen, 0.06, 0.05), profil); fuss.position.set(0, 0.03 + 0.02, sz * (Wi / 2 - 0.025)); el.add(fuss);
       for (const sx of [-1, 1]) { const ro = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.03, 14).rotateX(Math.PI / 2), dunkel); ro.position.set(sx * (elLen / 2 - 0.1), 0.028, sz * (Wi / 2 - 0.025)); el.add(ro); }
+      if (parade) { // Traufprofil oben auf der Seitenwand
+        const tr = new THREE.Mesh(new THREE.BoxGeometry(elLen, 0.04, 0.045), profil); tr.position.set(0, hw, sz * (Wi / 2 - 0.02)); el.add(tr);
+      }
     }
-    if (art !== 'bogen') { // Längsprofil oben in der Mitte (Parade)
-      const mitte = pts[Math.floor(pts.length / 2)];
-      const lp = new THREE.Mesh(new THREE.BoxGeometry(elLen, 0.035, 0.05), profil); lp.position.set(0, mitte[1] + 0.012, 0); el.add(lp);
+    if (parade) { // feine Längsstöße der Polycarbonat-Platten im Dach (helle Linien auf den Fotos)
+      for (const f of [-1 / 3, 0, 1 / 3]) {
+        const z = f * Wi, y = hoeheBei(pts, z);
+        const st = new THREE.Mesh(new THREE.BoxGeometry(elLen - 2 * qb, 0.012, 0.022), alu); st.position.set(0, y + 0.006, z); el.add(st);
+      }
+      if (i === 0) for (const sz of [-1, 1]) { // Griff mittig am ersten Modul
+        const gr = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.025, 0.03), dunkel); gr.position.set(0, hw - 0.05, sz * (Wi / 2 + 0.01)); el.add(gr);
+      }
     }
-    const stirn = (sx) => { // Stirnwand: Scheibe im Querschnitt, senkrechte Pfosten; Azure mit Tür
+    const stirn = (sx) => { // Stirnwand: Scheibe im Querschnitt; Azure mit Pfosten und Tür, Parade glatt verglast
       const sh = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(z, y))); sh.closePath();
       const f = new THREE.Mesh(new THREE.ShapeGeometry(sh, 24).rotateY(Math.PI / 2), glas); f.position.x = sx * (elLen / 2 - 0.02); el.add(f);
-      for (const pz of (mitTuer ? [-Wi / 6, Wi / 6] : [-Wi / 4, Wi / 4])) {
-        let hz = 0; for (let k = 0; k < pts.length - 1; k++) if ((pts[k][0] - pz) * (pts[k + 1][0] - pz) <= 0) hz = pts[k][1];
+      if (parade) { // unteres Abschlussprofil quer
+        const ub = new THREE.Mesh(new THREE.BoxGeometry(qb, 0.05, Wi), profil); ub.position.set(sx * (elLen / 2 - qb / 2), 0.045, 0); el.add(ub);
+        return;
+      }
+      for (const pz of [-Wi / 6, Wi / 6]) {
+        const hz = hoeheBei(pts, pz);
         const po = new THREE.Mesh(new THREE.BoxGeometry(0.04, hz, 0.04), profil); po.position.set(sx * (elLen / 2 - 0.02), hz / 2, pz); el.add(po);
       }
       if (mitTuer) { const gr = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.14, 0.02), alu); gr.position.set(sx * (elLen / 2 - 0.005), 0.5 * hi, Wi / 6 - 0.08); el.add(gr); }
@@ -124,13 +150,14 @@ export function baueUeberdachung(u, g, opts) {
     group.add(el);
   }
 
-  // Laufschienen: breit (16 cm), mit zwei Laufrinnen, abgeschrägten Kanten und Endkappen; Verlängerung am Ende
+  // Laufschienen: breit (16 cm), mit Laufrinnen (Azure zwei, Parade eine je Modul), abgeschrägten Kanten und Endkappen; Verlängerung am Ende
   const schienenLaenge = Lc + ext, cx = -Lc / 2 + schienenLaenge / 2;
   const seiten = einseitig ? [opts.schiene === 'rechts' ? 1 : -1] : [-1, 1];
   for (const sz of seiten) {
     const z = sz * (W / 2 - 0.025), sch = new THREE.Group();
     const basis = new THREE.Mesh(new THREE.BoxGeometry(schienenLaenge, 0.018, 0.16), alu); basis.position.y = 0.009; sch.add(basis);
-    for (const dz of [-0.035, 0.035]) { const rinne = new THREE.Mesh(new THREE.BoxGeometry(schienenLaenge, 0.008, 0.02), dunkel); rinne.position.set(0, 0.019, dz); sch.add(rinne); }
+    const rinnen = einseitig ? Array.from({ length: n }, (_, k) => -0.05 + (0.1 * k) / Math.max(n - 1, 1)) : [-0.035, 0.035]; // Parade: eine Laufrinne je Modul
+    for (const dz of rinnen) { const rinne = new THREE.Mesh(new THREE.BoxGeometry(schienenLaenge, 0.008, 0.02), dunkel); rinne.position.set(0, 0.019, dz); sch.add(rinne); }
     for (const dz of [-0.075, 0.075]) { const fase = new THREE.Mesh(new THREE.BoxGeometry(schienenLaenge, 0.006, 0.012), alu); fase.position.set(0, 0.004, dz + Math.sign(dz) * 0.008); fase.rotation.x = Math.sign(dz) * 0.5; sch.add(fase); }
     for (const ex of [-schienenLaenge / 2, schienenLaenge / 2]) { const kappe = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.16), profil); kappe.position.set(ex, 0.015, 0); sch.add(kappe); }
     sch.position.set(cx, 0.02, z);
