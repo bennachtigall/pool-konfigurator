@@ -289,7 +289,7 @@ function kiFreiAuswahl(jetzt) {
   if (kiWechsel) {
     const t = Math.min(1, (jetzt - kiWechsel.start) / 350);
     kiZeige(kiWechsel.von, kiWechsel.nach, t);
-    if (t >= 1) { kiZeige(kiWechsel.nach); kiFotoIndex = kiWechsel.nach; kiWechsel = null; kiVorschauLeiste(); }
+    if (t >= 1) { kiZeige(kiWechsel.nach); kiFotoIndex = kiWechsel.nach; kiWechsel = null; kiVorschauLeiste(); verschiebeKnopf(); if (nurBildModus) zeichnePanel(); }
     return true;
   }
   // Wie viel des aktuellen Bildes zeigt jedes Foto? Strahlen durch ein Raster des Bildes werden mit dem Boden (bzw.
@@ -435,7 +435,7 @@ function kiFotoansicht(i = kiFotoIndex, sofort = true) {
   }
   kiZeige(i);
   camera.fov = z.fov; camera.position.copy(z.pos); controls.target.copy(z.ziel); camera.lookAt(controls.target);
-  kiGrenzen(); controls.update(); kiRollAnwenden(); camera.updateProjectionMatrix(); kiFotoblick = true; groesseAnpassen(); rendern(); kiHorizontLinie(); kiVorschauLeiste();
+  kiGrenzen(); controls.update(); kiRollAnwenden(); camera.updateProjectionMatrix(); kiFotoblick = true; groesseAnpassen(); rendern(); kiHorizontLinie(); kiVorschauLeiste(); verschiebeKnopf();
   if ($('optionen').childElementCount) zeichnePanel(); // Hinweistext passt zur aktuellen Ansicht
 }
 /** Kamerafahrt fortschreiben (aus der Bildschleife). */
@@ -488,10 +488,12 @@ function kiMassstab(hoehe) {
   p.hoehe = hoehe;
   if (!kiAktiv() || !(f > 0) || f === 1) return;
   p.x = c(p.x * f, -30, 30);
-  if (p.z !== null) p.z = c(p.z * f, -60, 0);
+  if (p.z !== null) p.z = c(p.z * f, -60, kiZMax());
   ki.bilder.forEach((b) => { if (b.quelle !== 'gps') b.pos = { x: b.pos.x * f, z: b.pos.z * f }; });
   ki.messen?.punkte.forEach((pt) => pt.multiplyScalar(f));
 }
+/** Größte Entfernungs-Koordinate: Mit Fotos in andere Richtungen darf der Pool auch hinter dem Hauptfoto-Standort liegen. */
+const kiZMax = () => (ki.bilder.length > 1 ? 30 : 0);
 /** Nach einer Verkleinerung darf der Pool nicht bis an oder unter die Kamera rutschen. true = nach hinten gesetzt. */
 function kiPoolVorKamera(abstandVorher) {
   const p = zustand.ki; if (p.z === null) return false;
@@ -1223,25 +1225,37 @@ function fotoBedienung() {
 
 // Pool im Foto mit Maus/Finger verschieben (Schnitt mit der Bodenebene), Mausrad dreht den Pool
 const bodenEbene = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), strahl = new THREE.Raycaster();
-// Verschiebemodus: Beim Umschauen soll nichts aus Versehen wandern. Pool (und im KI-Garten die Fotos) bewegen sich
-// nur, wenn der Knopf im Bild eingeschaltet ist oder Umschalt gedrückt gehalten wird.
-let verschiebeModus = false;
+// Verschiebemodus: Beim Umschauen soll nichts aus Versehen wandern. Zwei getrennte Wege:
+//  - „Pool verschieben“ (Knopf im Bild oder Umschalt) bewegt den Pool selbst – aus jeder Ansicht, für alle Bilder.
+//  - „Nur dieses Bild verschieben“ (KI-Garten mit mehreren Fotos, Klappe „Lageplan der Fotos“) rückt den Pool nur im
+//    gerade gezeigten Foto zurecht; in den anderen Fotos bleibt er, wo er ist.
+let verschiebeModus = false, nurBildModus = false;
+const kiAnsichtName = (i) => (i === 0 ? 'Hauptfoto' : `Ansicht ${i + 1}`);
 const darfVerschieben = (e) => verschiebeModus || e.shiftKey;
 function verschiebeKnopf() {
   const k = $('verschieben'), moeglich = zustand.umgebung === 'foto' || kiAktiv();
   if (!moeglich) verschiebeModus = false;
+  if (!(kiAktiv() && ki.bilder.length > 1)) nurBildModus = false;
+  const an = verschiebeModus || nurBildModus;
   k.hidden = !moeglich;
-  k.setAttribute('aria-pressed', String(verschiebeModus));
-  k.textContent = verschiebeModus ? '✓ Verschieben beenden' : '✥ Pool verschieben';
-  canvas.classList.toggle('verschieben', verschiebeModus);
+  k.setAttribute('aria-pressed', String(an));
+  k.textContent = nurBildModus ? `✓ Nur „${kiAnsichtName(kiFotoIndex)}“ – beenden` : an ? '✓ Verschieben beenden' : '✥ Pool verschieben';
+  k.classList.toggle('nur-bild', nurBildModus);
+  canvas.classList.toggle('verschieben', an);
+}
+/** Verschiebemodi umschalten (nie beide gleichzeitig) und Anzeige nachziehen. */
+function verschiebenSchalten(allgemein, nurBild) {
+  verschiebeModus = allgemein; nurBildModus = nurBild;
+  verschiebeKnopf();
+  if (zustand.umgebung === 'ki') zeichnePanel();
 }
 /** Kurz auf den Knopf aufmerksam machen, wenn jemand ohne Verschiebemodus am Pool zieht. */
 function verschiebeKnopfZeigen() {
   const k = $('verschieben');
   k.classList.remove('pulsieren'); void k.offsetWidth; k.classList.add('pulsieren');
 }
-$('verschieben').addEventListener('click', () => { verschiebeModus = !verschiebeModus; verschiebeKnopf(); });
-window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && verschiebeModus) { verschiebeModus = false; verschiebeKnopf(); } });
+$('verschieben').addEventListener('click', () => verschiebenSchalten(!(verschiebeModus || nurBildModus), false));
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (verschiebeModus || nurBildModus)) verschiebenSchalten(false, false); });
 
 let ziehen = null;
 function bodenPunkt(e) {
@@ -1260,9 +1274,9 @@ canvas.addEventListener('pointerdown', (e) => {
     }
     const ziele = [szene.pool, szene.rand].filter(Boolean);
     if (!strahl.intersectObjects(ziele, true).length) return;
-    if (!darfVerschieben(e)) { verschiebeKnopfZeigen(); return; } // ohne Verschiebemodus: nur umschauen
+    if (!nurBildModus && !darfVerschieben(e)) { verschiebeKnopfZeigen(); return; } // ohne Verschiebemodus: nur umschauen
     const p = bodenPunkt(e); if (!p) return;
-    ziehen = kiFotoIndex > 0 ? { ki: true, ausrichten: true, letzter: p.clone() } : { dx: zustand.ki.x - p.x, dz: zustand.ki.z - p.z, ki: true };
+    ziehen = nurBildModus ? { ki: true, ausrichten: true, i: kiFotoIndex, letzter: p.clone() } : { dx: zustand.ki.x - p.x, dz: zustand.ki.z - p.z, ki: true };
     e.stopImmediatePropagation(); // Kamerasteuerung bekommt diesen Klick nicht (sonst dreht sich die Ansicht mit)
     controls.enabled = false; canvas.setPointerCapture(e.pointerId);
     return;
@@ -1277,18 +1291,24 @@ canvas.addEventListener('pointermove', (e) => {
   if (!ziehen) return;
   const p = bodenPunkt(e); if (!p) return;
   if (ziehen.ausrichten) {
-    // Weiteres Foto ausrichten: Der Pool soll unter den Finger – dafür werden Foto UND Kamera gegenläufig verschoben,
-    // die Ansicht bleibt gleich, der Pool rutscht im Foto an die richtige Stelle.
+    // Nur dieses Bild: Der Pool soll unter den Finger – dafür werden Foto UND Kamera gegenläufig verschoben,
+    // die Ansicht bleibt gleich, der Pool rutscht in diesem Foto an die richtige Stelle.
     const d = new THREE.Vector3().subVectors(ziehen.letzter, p); d.y = 0;
     if (d.length() > 0.5) d.setLength(0.5); // pro Bewegung höchstens 0,5 m (flache Sichtstrahlen am Horizont treffen sonst sehr weit weg)
-    const b = ki.bilder[kiFotoIndex];
+    if (ziehen.i === 0) { // Hauptfoto ist der feste Bezugspunkt: stattdessen Pool und alle anderen Fotos gemeinsam verschieben
+      zustand.ki.x -= d.x; zustand.ki.z -= d.z;
+      ki.bilder.slice(1).forEach((b) => { b.pos = { x: b.pos.x - d.x, z: b.pos.z - d.z }; b.quelle = 'ausgerichtet'; });
+      ziehen.letzter.sub(d);
+      neuBauen(false, false); return;
+    }
+    const b = ki.bilder[ziehen.i];
     b.pos = { x: b.pos.x + d.x, z: b.pos.z + d.z }; b.quelle = 'ausgerichtet';
     camera.position.add(d); controls.target.add(d); camera.lookAt(controls.target); camera.updateMatrixWorld(); // sofort, sonst rechnet der nächste Schritt mit der alten Lage
     ziehen.letzter = p.clone().add(d);
     kiLageAnwenden(); kiGrenzen(); rendern(); return;
   } else if (ziehen.ki) {
     zustand.ki.x = THREE.MathUtils.clamp(p.x + ziehen.dx, -30, 30);
-    zustand.ki.z = THREE.MathUtils.clamp(p.z + ziehen.dz, -60, 0);
+    zustand.ki.z = THREE.MathUtils.clamp(p.z + ziehen.dz, -60, kiZMax());
   } else {
     zustand.foto.x = THREE.MathUtils.clamp(p.x + ziehen.dx, -20, 20);
     zustand.foto.z = THREE.MathUtils.clamp(p.z + ziehen.dz, -40, -2);
@@ -1299,7 +1319,7 @@ const ziehenEnde = () => { if (ziehen) { const war = ziehen.ki, aus = ziehen.aus
 canvas.addEventListener('pointerup', ziehenEnde);
 canvas.addEventListener('pointercancel', ziehenEnde);
 canvas.addEventListener('wheel', (e) => {
-  if (zustand.umgebung === 'ki' && e.shiftKey && kiFotoIndex > 0 && ki.bilder[kiFotoIndex]) { // weiteres Foto: Blickrichtung des Fotos fein drehen
+  if (zustand.umgebung === 'ki' && e.shiftKey && nurBildModus && kiFotoIndex > 0 && ki.bilder[kiFotoIndex]) { // nur dieses Bild: Blickrichtung des Fotos fein drehen
     e.preventDefault(); e.stopImmediatePropagation();
     const b = ki.bilder[kiFotoIndex], dw = Math.sign(e.deltaY || e.deltaX) * 0.5;
     b.yaw += dw; b.quelle = 'ausgerichtet';
@@ -1406,8 +1426,18 @@ function lageplanBlock() {
   automatisch.addEventListener('click', async () => { automatisch.disabled = true; await kiVerknuepfen(); zeichnePanel(); });
   const stand = ki.bilder.slice(1).filter((b) => b.abgleich).map((b) => `Foto ${ki.bilder.indexOf(b) + 1}: ${b.abgleich.sicher
     ? `automatisch angelegt (${Math.round(b.abgleich.guete * 100)} % Übereinstimmung)` : 'keine eindeutige Übereinstimmung – Lage aus GPS/Hand'}`);
+  const ansicht = kiAnsichtName(kiFotoIndex);
+  const nurBild = el('button', { type: 'button', className: 'knopf' + (nurBildModus ? '' : ' hell'), textContent: nurBildModus ? `✓ Nur „${ansicht}“ – beenden` : `✥ Nur „${ansicht}“ verschieben` });
+  nurBild.addEventListener('click', () => {
+    const an = !nurBildModus;
+    verschiebenSchalten(false, an);
+    if (an && !zustand.ki.freiUmschauen) kiFotoansicht(kiFotoIndex); // zum Zurechtrücken genau auf das Foto schauen
+  });
   return [
     el('h3', { textContent: 'Lageplan der Fotos' }),
+    el('div', { className: 'knoepfe' }, nurBild),
+    hinweis(nurBildModus ? `Aktiv: Den Pool im Bild ziehen verschiebt ihn nur in „${ansicht}“, die anderen Bilder bleiben unverändert.${kiFotoIndex ? ' Umschalt + Mausrad dreht dieses Bild.' : ''}`
+      : 'Passt der Pool in einem Bild nicht genau: unten im Bild diese Ansicht wählen, hier einschalten und den Pool zurechtziehen.'),
     hinweis(gps ? 'Standorte und Blickrichtungen kommen aus GPS und Kompass der Fotos (auf ca. 2–5 m bzw. 5–10° genau) und werden danach automatisch an Hecken, Wänden und Bäumen abgeglichen, die auf mehreren Fotos zu sehen sind. Zum Feinjustieren: farbigen Punkt ziehen = Standort, weißen Griff ziehen = Blickrichtung, Pool ziehen = verschieben.'
       : 'Die Fotos haben keine GPS-/Kompassdaten. „Fotos automatisch verknüpfen“ versucht, die Lage aus gemeinsamen Hecken, Wänden und Bäumen zu finden. Sonst Standort (farbiger Punkt) und Blickrichtung (weißer Griff) so ziehen, wie die Fotos aufgenommen wurden.'),
     c, el('div', { className: 'knoepfe' }, automatisch, zurueck),
@@ -1467,16 +1497,14 @@ function kiBedienung() {
     el('h3', { textContent: `Fotos (${ki.bilder.length})` }), ...liste, unterEnde(),
     hinweis(`Tiefe lokal berechnet (${ki.bilder.map((b) => komma((b.tiefe.ms / 1000).toFixed(1)) + ' s').join(', ')}). Die Fotos bleiben nur auf diesem Rechner.`),
     ki.bilder.length > 1
-      ? hinweis(kiFotoIndex === 0
-          ? 'So geht’s: Oben rechts „Pool verschieben“ einschalten (oder Umschalt gedrückt halten). Im Hauptfoto den Pool an die gewünschte Stelle ziehen (Umschalt + Mausrad dreht ihn). Dann unten im Bild die anderen Ansichten antippen und dort den Pool an dieselbe Stelle ziehen – das Foto passt sich an.'
-          : `Ansicht ${kiFotoIndex + 1}: Mit „Pool verschieben“ den Pool an dieselbe Stelle ziehen wie im Hauptfoto – dabei wird nur dieses Foto angepasst. Umschalt + Mausrad dreht das Foto fein.`)
+      ? hinweis('So geht’s: Oben rechts „Pool verschieben“ einschalten (oder Umschalt gedrückt halten) und den Pool ziehen – aus jeder Ansicht, es gilt für alle Bilder. Umschalt + Mausrad dreht ihn. Passt er nur in einem Bild nicht, hilft der Knopf in „Lageplan der Fotos“.')
       : hinweis('Bedienung: Ziehen im Bild = leicht umschauen, Mausrad = zoomen. Zum Verschieben oben rechts „Pool verschieben“ einschalten (oder Umschalt gedrückt halten) und den Pool ziehen. Umschalt + Mausrad dreht ihn.'),
     schalter('Freies Umschauen (für Profis, kann unsauber aussehen)', p.freiUmschauen, (v) => { p.freiUmschauen = v; kiGrenzen(); if (!v) kiFotoansicht(kiFotoIndex, false); }),
     ki.bilder.length > 1 ? lageplanBlock() : '',
     el('h3', { textContent: 'Pool im Garten' }),
     r('Drehung des Pools (°)', 'drehung', -180, 180, 1),
     r('Seitlich (m)', 'x', -30, 30, 0.1),
-    r('Entfernung (m)', 'z', -60, 0, 0.1, p.z ?? -8),
+    r('Entfernung (m)', 'z', -60, kiZMax(), 0.1, p.z ?? -8),
     ...messBlock,
     el('h3', { textContent: 'Foto vermessen' }),
     regler('Kamerahöhe beim Fotografieren (m)', p.hoehe, 0.3, 12, 0.01, (v, fertig) => { kiMassstab(v); neuBauen(false, fertig); }),

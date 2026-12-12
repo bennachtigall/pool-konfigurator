@@ -171,4 +171,5 @@ details.unterbereich > .inhalt { padding: 0 12px 12px; }
 #verschieben[hidden] { display: none; }
 #verschieben.pulsieren { animation: verschieben-puls .45s ease-in-out 2; }
 @keyframes verschieben-puls { 50% { transform: scale(1.08); border-color: #ffd400; } }
+#verschieben.nur-bild[aria-pressed="true"] { background: #ff9a3c; border-color: #ff9a3c; }
 #ansicht.verschieben { cursor: move; }
