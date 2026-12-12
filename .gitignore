@@ -5,3 +5,6 @@ datenblaetter/
 node_modules/
 # Testbilder (nur lokal)
 **/_test/
+
+# Anhänge aus E-Mails (können Preise enthalten) – NICHT ins Repository
+anhang/
