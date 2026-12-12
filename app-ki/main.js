@@ -403,7 +403,8 @@ function kiInFotoansicht() { return kiFotoblick; }
 function kiAnsichtZiel(i) {
   const b = ki.bilder[i], p = zustand.ki, k = b.kalib, yaw = THREE.MathUtils.degToRad(b.yaw);
   const dist = k.neigung < -0.03 ? Math.min(p.hoehe / Math.tan(-k.neigung), 40) : 25;
-  return { pos: new THREE.Vector3(b.pos.x, p.hoehe, b.pos.z), ziel: new THREE.Vector3(b.pos.x + Math.sin(yaw) * dist, 0, b.pos.z - Math.cos(yaw) * dist), fov: THREE.MathUtils.radToDeg(2 * Math.atan(k.tanY)) };
+  const zielY = k.neigung < -0.05 ? Math.max(0, p.hoehe - dist * Math.tan(-k.neigung)) : 0; // Entfernung begrenzt: Ziel über dem Boden
+  return { pos: new THREE.Vector3(b.pos.x, p.hoehe, b.pos.z), ziel: new THREE.Vector3(b.pos.x + Math.sin(yaw) * dist, zielY, b.pos.z - Math.cos(yaw) * dist), fov: THREE.MathUtils.radToDeg(2 * Math.atan(k.tanY)) };
 }
 /** Präsentation: nur so weit umschauen, wie es sauber aussieht (um den Fotostandpunkt herum). Profi-Modus: frei. */
 function kiGrenzen() {
@@ -476,6 +477,32 @@ function kiVorschauLeiste() {
     return k;
   }));
 }
+
+/**
+ * Maßstab ändern: Die Kamerahöhe bestimmt die Größe des ganzen Geländes. Pool, Messpunkte und die Standorte weiterer
+ * Fotos wandern im selben Verhältnis mit (Ursprung = Standort des Hauptfotos) – so bleibt der Pool im Foto, wo er war.
+ * Standorte aus GPS sind echte Meter und bleiben unverändert.
+ */
+function kiMassstab(hoehe) {
+  const p = zustand.ki, f = hoehe / p.hoehe, c = THREE.MathUtils.clamp;
+  p.hoehe = hoehe;
+  if (!kiAktiv() || !(f > 0) || f === 1) return;
+  p.x = c(p.x * f, -30, 30);
+  if (p.z !== null) p.z = c(p.z * f, -60, 0);
+  ki.bilder.forEach((b) => { if (b.quelle !== 'gps') b.pos = { x: b.pos.x * f, z: b.pos.z * f }; });
+  ki.messen?.punkte.forEach((pt) => pt.multiplyScalar(f));
+}
+/** Nach einer Verkleinerung darf der Pool nicht bis an oder unter die Kamera rutschen. true = nach hinten gesetzt. */
+function kiPoolVorKamera(abstandVorher) {
+  const p = zustand.ki; if (p.z === null) return false;
+  const { m, rand } = pruefe(), a = THREE.MathUtils.degToRad(p.drehung);
+  const mindest = (Math.abs(Math.cos(a)) * m.B + Math.abs(Math.sin(a)) * m.L) / 2 + (rand || 0.12) + 1; // vordere Kante ≥ 1 m entfernt
+  const d = Math.hypot(p.x, p.z);
+  if (!(d > 0) || d >= mindest || abstandVorher < mindest) return false;
+  p.x *= mindest / d; p.z *= mindest / d;
+  return true;
+}
+const KI_HOEHE_PLAUSIBEL = [0.5, 10]; // Kamerahöhe (m), die zu einem Gartenfoto passen kann
 
 /** Maßstab nachmessen: zwei Punkte im Gelände anklicken, echte Länge eingeben → Kamerahöhe wird angepasst. */
 const messGruppe = new THREE.Group(); scene.add(messGruppe);
@@ -851,7 +878,7 @@ function neuBauen(kameraZuruecksetzen = false, panelNeuZeichnen = true) {
   }
   kiAngleichAnwenden();
   if (panelNeuZeichnen) zeichnePanel();
-  rendern(); kiHorizontLinie();
+  rendern(); kiHorizontLinie(); verschiebeKnopf();
 }
 
 let schnittKamera = null; // merkt Maße/Lage des aktiven Schnitts für die Kamera
@@ -1093,7 +1120,7 @@ function zeichnePanel() {
           hinweis('Der Schnitt zeigt: ' + pool.aufbau.schichten.join(' · '))] : '']
       : hinweis('Einen Schnitt gibt es bei Systemstein-, Kompakt- und Polypropylen-Becken.'),
     auswahl('Qualität', [{ wert: 'niedrig', text: 'Niedrig (schnell)' }, { wert: 'mittel', text: 'Mittel' }, { wert: 'hoch', text: 'Hoch (Standard)' }, { wert: 'ultra', text: 'Ultra (sehr scharf, bewegtes Wasser)' }], qualitaet, (v) => { setzeQualitaet(v); }),
-    hinweis(zustand.umgebung === 'foto' ? 'Bedienung: Pool mit der Maus oder dem Finger auf dem Foto verschieben. Mausrad = Pool drehen.' : 'Bedienung: Ziehen = drehen, Mausrad oder zwei Finger = zoomen, rechte Maustaste oder zwei Finger ziehen = verschieben.')));
+    hinweis(zustand.umgebung === 'foto' ? 'Bedienung: Zum Verschieben oben rechts „Pool verschieben“ antippen (oder Umschalt gedrückt halten), dann ziehen; dabei dreht das Mausrad den Pool.' : 'Bedienung: Ziehen = drehen, Mausrad oder zwei Finger = zoomen, rechte Maustaste oder zwei Finger ziehen = verschieben.')));
 
   // --- Ergebnis festhalten (Phase 4) ---
   const projekt = el('input', { type: 'text', id: 'projekt', maxLength: 80, value: zustand.projekt, placeholder: 'z. B. Familie Muster' });
@@ -1196,6 +1223,26 @@ function fotoBedienung() {
 
 // Pool im Foto mit Maus/Finger verschieben (Schnitt mit der Bodenebene), Mausrad dreht den Pool
 const bodenEbene = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), strahl = new THREE.Raycaster();
+// Verschiebemodus: Beim Umschauen soll nichts aus Versehen wandern. Pool (und im KI-Garten die Fotos) bewegen sich
+// nur, wenn der Knopf im Bild eingeschaltet ist oder Umschalt gedrückt gehalten wird.
+let verschiebeModus = false;
+const darfVerschieben = (e) => verschiebeModus || e.shiftKey;
+function verschiebeKnopf() {
+  const k = $('verschieben'), moeglich = zustand.umgebung === 'foto' || kiAktiv();
+  if (!moeglich) verschiebeModus = false;
+  k.hidden = !moeglich;
+  k.setAttribute('aria-pressed', String(verschiebeModus));
+  k.textContent = verschiebeModus ? '✓ Verschieben beenden' : '✥ Pool verschieben';
+  canvas.classList.toggle('verschieben', verschiebeModus);
+}
+/** Kurz auf den Knopf aufmerksam machen, wenn jemand ohne Verschiebemodus am Pool zieht. */
+function verschiebeKnopfZeigen() {
+  const k = $('verschieben');
+  k.classList.remove('pulsieren'); void k.offsetWidth; k.classList.add('pulsieren');
+}
+$('verschieben').addEventListener('click', () => { verschiebeModus = !verschiebeModus; verschiebeKnopf(); });
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && verschiebeModus) { verschiebeModus = false; verschiebeKnopf(); } });
+
 let ziehen = null;
 function bodenPunkt(e) {
   const r = canvas.getBoundingClientRect();
@@ -1213,6 +1260,7 @@ canvas.addEventListener('pointerdown', (e) => {
     }
     const ziele = [szene.pool, szene.rand].filter(Boolean);
     if (!strahl.intersectObjects(ziele, true).length) return;
+    if (!darfVerschieben(e)) { verschiebeKnopfZeigen(); return; } // ohne Verschiebemodus: nur umschauen
     const p = bodenPunkt(e); if (!p) return;
     ziehen = kiFotoIndex > 0 ? { ki: true, ausrichten: true, letzter: p.clone() } : { dx: zustand.ki.x - p.x, dz: zustand.ki.z - p.z, ki: true };
     e.stopImmediatePropagation(); // Kamerasteuerung bekommt diesen Klick nicht (sonst dreht sich die Ansicht mit)
@@ -1220,6 +1268,7 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   if (zustand.umgebung !== 'foto') return;
+  if (!darfVerschieben(e)) { verschiebeKnopfZeigen(); return; }
   const p = bodenPunkt(e); if (!p) return;
   ziehen = { dx: zustand.foto.x - p.x, dz: zustand.foto.z - p.z };
   canvas.setPointerCapture(e.pointerId);
@@ -1267,7 +1316,8 @@ canvas.addEventListener('wheel', (e) => {
   }
   if (zustand.umgebung !== 'foto') return;
   e.preventDefault();
-  zustand.foto.drehung = ((zustand.foto.drehung + Math.sign(e.deltaY) * 3 + 540) % 360) - 180;
+  if (!darfVerschieben(e)) { verschiebeKnopfZeigen(); return; }
+  zustand.foto.drehung = ((zustand.foto.drehung + Math.sign(e.deltaY || e.deltaX) * 3 + 540) % 360) - 180;
   neuBauen(false, false); clearTimeout(canvas._t); canvas._t = setTimeout(zeichnePanel, 300);
 }, { passive: false, capture: true }); // capture: vor dem Zoom der Kamerasteuerung
 
@@ -1280,7 +1330,7 @@ $('foto-datei').addEventListener('change', async (e) => {
     $('foto-bild').src = img.src;
     zustand.umgebung = 'foto';
     neuBauen(); groesseAnpassen();
-    zeigeMeldung('Gartenfoto geladen. Jetzt Kamerahöhe, Neigung und Bildwinkel anpassen und den Pool auf die gewünschte Stelle ziehen.');
+    zeigeMeldung('Gartenfoto geladen. Jetzt Kamerahöhe, Neigung und Bildwinkel anpassen und mit „Pool verschieben“ (oben rechts) auf die gewünschte Stelle ziehen.');
   } catch (err) { zeigeMeldung(err.message); }
 });
 
@@ -1387,6 +1437,7 @@ function kiBedienung() {
   const messen = ki.messen ?? (ki.messen = { aktiv: false, punkte: [] });
   const gemessen = messen.punkte.length === 2 ? messen.punkte[0].distanceTo(messen.punkte[1]) : null;
   const laengeFeld = el('input', { type: 'number', min: '0.1', step: '0.01', placeholder: 'z. B. 0,60', id: 'mess-laenge' });
+  const massWarnung = el('div', { className: 'meldung', hidden: true });
   const messBlock = [
     el('h3', { textContent: 'Maßstab nachmessen (empfohlen)' }),
     hinweis('Zwei Punkte im Bild anklicken, deren echten Abstand du kennst – z. B. Kanten einer Terrassenplatte, Zaunfeld, Hauswandlänge. Danach die echte Länge eingeben: Der ganze Garten wird exakt darauf skaliert.'),
@@ -1394,14 +1445,21 @@ function kiBedienung() {
     gemessen ? [hinweis(`Gemessen: ${komma(gemessen.toFixed(2))} m`), el('label', { htmlFor: 'mess-laenge', textContent: 'Echte Länge (m)' }), laengeFeld,
       el('div', { className: 'knoepfe' }, knopf('Maßstab übernehmen', () => {
         const echt = parseFloat(String(laengeFeld.value).replace(',', '.'));
-        if (!(echt > 0)) { zeigeMeldung('Bitte eine echte Länge in Metern eingeben.'); return; }
-        const f = echt / gemessen;
-        p.hoehe = THREE.MathUtils.clamp(p.hoehe * f, 0.3, 12);   // Maßstab des ganzen Geländes ist proportional zur Kamerahöhe
-        p.z = p.z !== null ? p.z * f : null; p.x *= f;
-        messen.punkte.forEach((pt) => pt.multiplyScalar(f)); messen.aktiv = false;
+        const ablehnen = (text) => { massWarnung.textContent = text; massWarnung.hidden = false; }; // direkt am Feld, nicht oben im Panel
+        if (!(echt > 0)) { ablehnen('Bitte eine echte Länge in Metern eingeben.'); return; }
+        if (gemessen < 0.05) { ablehnen('Die zwei Punkte liegen übereinander – bitte neu setzen.'); return; }
+        const f = echt / gemessen, hoehe = p.hoehe * f, [min, max] = KI_HOEHE_PLAUSIBEL;
+        if (!(hoehe >= min && hoehe <= max)) {
+          ablehnen(`Nicht übernommen: Bei ${komma(String(echt))} m müsste die Kamera beim Fotografieren ${komma(hoehe.toFixed(hoehe < 10 ? 2 : 0))} m hoch gewesen sein. Bitte die Länge in Metern prüfen (60 cm = 0,6) oder die zwei Punkte neu setzen.`);
+          return;
+        }
+        const abstand = Math.hypot(p.x, p.z ?? 0);
+        kiMassstab(hoehe);
+        const zurueckgesetzt = kiPoolVorKamera(abstand);
+        messen.aktiv = false;
         neuBauen(); messAnzeigen(); kiFotoansicht(kiFotoIndex);
-        zeigeMeldung(`Maßstab übernommen: Faktor ${komma(f.toFixed(3))}, Kamerahöhe jetzt ${komma(p.hoehe.toFixed(2))} m.`);
-      }))] : (messen.aktiv ? hinweis(messen.punkte.length ? 'Jetzt den zweiten Punkt anklicken.' : 'Ersten Punkt im Bild anklicken.') : ''),
+        zeigeMeldung(`Maßstab übernommen: Faktor ${komma(f.toFixed(3))}, Kamerahöhe jetzt ${komma(p.hoehe.toFixed(2))} m.` + (zurueckgesetzt ? ' Der Pool wurde etwas nach hinten gesetzt, damit er ganz vor der Kamera bleibt.' : ''));
+      })), massWarnung] : (messen.aktiv ? hinweis(messen.punkte.length ? 'Jetzt den zweiten Punkt anklicken.' : 'Ersten Punkt im Bild anklicken.') : ''),
   ];
   return [
     el('div', { className: 'knoepfe' }, knopf(ki.bilder.length < 4 ? 'Weiteres Foto hinzufügen …' : 'Maximal 4 Fotos', () => { if (ki.bilder.length < 4) $('ki-datei-weitere').click(); }),
@@ -1410,9 +1468,9 @@ function kiBedienung() {
     hinweis(`Tiefe lokal berechnet (${ki.bilder.map((b) => komma((b.tiefe.ms / 1000).toFixed(1)) + ' s').join(', ')}). Die Fotos bleiben nur auf diesem Rechner.`),
     ki.bilder.length > 1
       ? hinweis(kiFotoIndex === 0
-          ? 'So geht’s: Im Hauptfoto den Pool an die gewünschte Stelle ziehen (Umschalt + Mausrad dreht ihn). Dann unten im Bild die anderen Ansichten antippen und dort den Pool an dieselbe Stelle ziehen – das Foto passt sich an.'
-          : `Ansicht ${kiFotoIndex + 1}: Den Pool an dieselbe Stelle ziehen wie im Hauptfoto – dabei wird nur dieses Foto angepasst. Umschalt + Mausrad dreht das Foto fein.`)
-      : hinweis('Bedienung: Den Pool anfassen und verschieben, Umschalt + Mausrad dreht ihn. Ziehen im Bild = leicht umschauen, Mausrad = zoomen.'),
+          ? 'So geht’s: Oben rechts „Pool verschieben“ einschalten (oder Umschalt gedrückt halten). Im Hauptfoto den Pool an die gewünschte Stelle ziehen (Umschalt + Mausrad dreht ihn). Dann unten im Bild die anderen Ansichten antippen und dort den Pool an dieselbe Stelle ziehen – das Foto passt sich an.'
+          : `Ansicht ${kiFotoIndex + 1}: Mit „Pool verschieben“ den Pool an dieselbe Stelle ziehen wie im Hauptfoto – dabei wird nur dieses Foto angepasst. Umschalt + Mausrad dreht das Foto fein.`)
+      : hinweis('Bedienung: Ziehen im Bild = leicht umschauen, Mausrad = zoomen. Zum Verschieben oben rechts „Pool verschieben“ einschalten (oder Umschalt gedrückt halten) und den Pool ziehen. Umschalt + Mausrad dreht ihn.'),
     schalter('Freies Umschauen (für Profis, kann unsauber aussehen)', p.freiUmschauen, (v) => { p.freiUmschauen = v; kiGrenzen(); if (!v) kiFotoansicht(kiFotoIndex, false); }),
     ki.bilder.length > 1 ? lageplanBlock() : '',
     el('h3', { textContent: 'Pool im Garten' }),
@@ -1421,7 +1479,7 @@ function kiBedienung() {
     r('Entfernung (m)', 'z', -60, 0, 0.1, p.z ?? -8),
     ...messBlock,
     el('h3', { textContent: 'Foto vermessen' }),
-    r('Kamerahöhe beim Fotografieren (m)', 'hoehe', 0.3, 12, 0.01),
+    regler('Kamerahöhe beim Fotografieren (m)', p.hoehe, 0.3, 12, 0.01, (v, fertig) => { kiMassstab(v); neuBauen(false, fertig); }),
     h.exif?.f35 ? hinweis(`Bildwinkel aus den Fotodaten: ${komma(kiBildwinkel(h).toFixed(1))}° (${h.exif.f35} mm Kleinbild${h.exif.modell ? ', ' + h.exif.modell : ''}).`) : r('Bildwinkel des Fotos (°)', 'bildwinkel', 35, 100, 0.5),
     auto,
     p.horizontAuto ? hinweis(h.kalib?.sicher ? `Erkannter Horizont: ${Math.round(h.kalib.horizont * 100)} % von oben (Boden sicher erkannt).` : 'Boden im Foto nicht sicher erkannt – Horizont geschätzt. Bitte „automatisch“ ausschalten und den Horizont von Hand einstellen.') : r('Horizont im Foto (oben → unten)', 'horizont', 0.05, 0.95, 0.005),

@@ -444,7 +444,7 @@ function neuBauen(kameraZuruecksetzen = false, panelNeuZeichnen = true) {
     controls.update();
   }
   if (panelNeuZeichnen) zeichnePanel();
-  rendern();
+  rendern(); verschiebeKnopf();
 }
 
 let schnittKamera = null; // merkt Maße/Lage des aktiven Schnitts für die Kamera
@@ -684,7 +684,7 @@ function zeichnePanel() {
           hinweis('Der Schnitt zeigt: ' + pool.aufbau.schichten.join(' · '))] : '']
       : hinweis('Einen Schnitt gibt es bei Systemstein-, Kompakt- und Polypropylen-Becken.'),
     auswahl('Qualität', [{ wert: 'niedrig', text: 'Niedrig (schnell)' }, { wert: 'mittel', text: 'Mittel' }, { wert: 'hoch', text: 'Hoch (Standard)' }, { wert: 'ultra', text: 'Ultra (sehr scharf, bewegtes Wasser)' }], qualitaet, (v) => { setzeQualitaet(v); }),
-    hinweis(zustand.umgebung === 'foto' ? 'Bedienung: Pool mit der Maus oder dem Finger auf dem Foto verschieben. Mausrad = Pool drehen.' : 'Bedienung: Ziehen = drehen, Mausrad oder zwei Finger = zoomen, rechte Maustaste oder zwei Finger ziehen = verschieben.')));
+    hinweis(zustand.umgebung === 'foto' ? 'Bedienung: Zum Verschieben oben rechts „Pool verschieben“ antippen (oder Umschalt gedrückt halten), dann ziehen; dabei dreht das Mausrad den Pool.' : 'Bedienung: Ziehen = drehen, Mausrad oder zwei Finger = zoomen, rechte Maustaste oder zwei Finger ziehen = verschieben.')));
 
   // --- Ergebnis festhalten (Phase 4) ---
   const projekt = el('input', { type: 'text', id: 'projekt', maxLength: 80, value: zustand.projekt, placeholder: 'z. B. Familie Muster' });
@@ -787,6 +787,26 @@ function fotoBedienung() {
 
 // Pool im Foto mit Maus/Finger verschieben (Schnitt mit der Bodenebene), Mausrad dreht den Pool
 const bodenEbene = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), strahl = new THREE.Raycaster();
+// Verschiebemodus: Beim Umschauen soll nichts aus Versehen wandern. Pool (und im KI-Garten die Fotos) bewegen sich
+// nur, wenn der Knopf im Bild eingeschaltet ist oder Umschalt gedrückt gehalten wird.
+let verschiebeModus = false;
+const darfVerschieben = (e) => verschiebeModus || e.shiftKey;
+function verschiebeKnopf() {
+  const k = $('verschieben'), moeglich = zustand.umgebung === 'foto';
+  if (!moeglich) verschiebeModus = false;
+  k.hidden = !moeglich;
+  k.setAttribute('aria-pressed', String(verschiebeModus));
+  k.textContent = verschiebeModus ? '✓ Verschieben beenden' : '✥ Pool verschieben';
+  canvas.classList.toggle('verschieben', verschiebeModus);
+}
+/** Kurz auf den Knopf aufmerksam machen, wenn jemand ohne Verschiebemodus am Pool zieht. */
+function verschiebeKnopfZeigen() {
+  const k = $('verschieben');
+  k.classList.remove('pulsieren'); void k.offsetWidth; k.classList.add('pulsieren');
+}
+$('verschieben').addEventListener('click', () => { verschiebeModus = !verschiebeModus; verschiebeKnopf(); });
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && verschiebeModus) { verschiebeModus = false; verschiebeKnopf(); } });
+
 let ziehen = null;
 function bodenPunkt(e) {
   const r = canvas.getBoundingClientRect();
@@ -795,6 +815,7 @@ function bodenPunkt(e) {
 }
 canvas.addEventListener('pointerdown', (e) => {
   if (zustand.umgebung !== 'foto') return;
+  if (!darfVerschieben(e)) { verschiebeKnopfZeigen(); return; }
   const p = bodenPunkt(e); if (!p) return;
   ziehen = { dx: zustand.foto.x - p.x, dz: zustand.foto.z - p.z };
   canvas.setPointerCapture(e.pointerId);
@@ -812,7 +833,8 @@ canvas.addEventListener('pointercancel', ziehenEnde);
 canvas.addEventListener('wheel', (e) => {
   if (zustand.umgebung !== 'foto') return;
   e.preventDefault();
-  zustand.foto.drehung = ((zustand.foto.drehung + Math.sign(e.deltaY) * 3 + 540) % 360) - 180;
+  if (!darfVerschieben(e)) { verschiebeKnopfZeigen(); return; }
+  zustand.foto.drehung = ((zustand.foto.drehung + Math.sign(e.deltaY || e.deltaX) * 3 + 540) % 360) - 180;
   neuBauen(false, false); clearTimeout(canvas._t); canvas._t = setTimeout(zeichnePanel, 300);
 }, { passive: false });
 
@@ -825,7 +847,7 @@ $('foto-datei').addEventListener('change', async (e) => {
     $('foto-bild').src = img.src;
     zustand.umgebung = 'foto';
     neuBauen(); groesseAnpassen();
-    zeigeMeldung('Gartenfoto geladen. Jetzt Kamerahöhe, Neigung und Bildwinkel anpassen und den Pool auf die gewünschte Stelle ziehen.');
+    zeigeMeldung('Gartenfoto geladen. Jetzt Kamerahöhe, Neigung und Bildwinkel anpassen und mit „Pool verschieben“ (oben rechts) auf die gewünschte Stelle ziehen.');
   } catch (err) { zeigeMeldung(err.message); }
 });
 
