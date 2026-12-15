@@ -5,3 +5,12 @@ Quelle: https://huggingface.co/onnx-community/depth-anything-v2-small
 inpainting_lama_2025jan.onnx – LaMa (Füllen verdeckter Bereiche), OpenCV Model Zoo
 Quelle: https://huggingface.co/opencv/inpainting_lama (Apache License 2.0, siehe LAMA-LIZENZ.txt)
 Original: https://github.com/advimman/lama · SHA-256: 7df918ac3921d3daf0aae1d219776cf0dc4e4935f035af81841b40adcf74fdf2
+
+da3-base-4view-fp16.onnx – Depth Anything 3 Base, Mehrbild-Version (4 Ansichten): Kameralagen und Tiefe aus mehreren Fotos
+Lizenz: Apache-2.0 (Modell laut Modellkarte; Original-Gewichte depth-anything/da3-base ebenfalls Apache-2.0)
+Quelle: https://huggingface.co/Heliosoph/da3-base-4view-onnx (Datei model_fp16.onnx) – ONNX-Export eines Drittanbieters
+        (Heliosoph LLC) der Original-Gewichte https://huggingface.co/depth-anything/da3-base (ByteDance Seed)
+Heruntergeladen: 2026-12-15, 207.323.121 Bytes
+SHA-256: 3e1d0975d3ce659078539f2d5a5ef6bf57dc17081bb01b6641cdcad0a95ebb9d
+Hinweis: Zu groß für GitHub (über 100 MB) – steht in .gitignore und liegt nur lokal bzw. später in der Desktop-App.
+         Ohne diese Datei nutzt die App die bisherige Verknüpfung (verknuepfen.js).

@@ -8,3 +8,11 @@ node_modules/
 
 # Anhänge aus E-Mails (können Preise enthalten) – NICHT ins Repository
 anhang/
+
+# Große Test-Modelle (über 100 MB, GitHub lehnt sie ab)
+app-ki/modelle/da3-*
+
+# Desktop-App: Pakete, Kopie der App und Build-Ergebnisse (groß, lokal)
+desktop/node_modules/
+desktop/app/
+desktop/dist/

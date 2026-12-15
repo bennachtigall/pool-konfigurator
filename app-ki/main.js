@@ -14,10 +14,12 @@ import { GTAOPass } from './lib/postprocessing/GTAOPass.js';
 import { SMAAPass } from './lib/postprocessing/SMAAPass.js';
 import { OutputPass } from './lib/postprocessing/OutputPass.js';
 import { tiefeSchaetzen } from './tiefe.js';
-import { KI_STANDARD, kalibrieren, gelaendeBauen, poolAussparung, bodenAbstand, tiefeVerfeinern, hintergrundMaske, hintergrundAusFuellung } from './gelaende.js';
+import { KI_STANDARD, kalibrieren, gelaendeBauen, poolAussparung, bodenAbstand, tiefeVerfeinern, hintergrundMaske, hintergrundAusFuellung, tiefeBei } from './gelaende.js';
 import { lamaFuellen } from './fuellen.js';
 import { exifLesen, bildwinkelAusF35, gpsZuMeter, istHeic } from './exif.js';
 import { fotosVerknuepfen } from './verknuepfen.js';
+import { raumModellDa, raumEinordnen } from './raum.js';
+let kiRaumDa = false; raumModellDa().then((da) => { kiRaumDa = da; }); // Raum-Modell vorhanden? (nicht auf GitHub Pages: Datei zu groß)
 import { GARTEN_STANDARD, RICHTUNGEN, bilderHinzu, bildEntfernen, bildRichtung, gartenBilder, gartenUmgebung, gartenBoden, panoramaBauen } from './garten3d.js';
 import { GroundedSkybox } from './lib/GroundedSkybox.js';
 import { FOTO_STANDARD, fotoLaden, fotoBild, fotoRechteck, fotoKamera, fotoBoden, sonnenRichtung, fotoZusammensetzen } from './foto.js';
@@ -320,15 +322,23 @@ function kiFreiAuswahl(jetzt) {
   if (best !== ki.zeige?.a) { kiWechsel = { von: ki.zeige?.a ?? kiFotoIndex, nach: best, start: jetzt }; return true; }
   return false;
 }
-/** Lage der Fotos aus GPS und Kompass (iPhone): Hauptfoto im Ursprung, Blick nach −z; die anderen relativ dazu. */
-function kiLageAusFotodaten() {
+/** Von Hand gesetzt oder vom Raum-Modell eingeordnet: automatische Läufe überschreiben diese Fotos nicht. */
+const kiEingeordnet = (b) => b.quelle === 'hand' || b.quelle === 'ausgerichtet' || (b.quelle === 'raum' && b.abgleich?.sicher);
+/**
+ * Lage der Fotos aus GPS und Kompass (iPhone): Hauptfoto im Ursprung, Blick nach −z; die anderen relativ dazu.
+ * Ein GPS-Abstand innerhalb der Messungenauigkeit (Handy meist 5–15 m) ist keine echte Information: dann gilt
+ * „gleicher Standort“. nurOffene: schon eingeordnete Fotos (Hand, Raum-Modell) bleiben unverändert.
+ */
+function kiLageAusFotodaten(nurOffene = false) {
   const h = kiH(); if (!h) return false;
   const mitGps = ki.bilder.every((b) => b.exif?.lat !== undefined && b.exif?.richtung !== undefined);
   if (!mitGps) return false;
   const h0 = h.exif.richtung;
   for (const b of ki.bilder) {
+    if (nurOffene && b !== h && kiEingeordnet(b)) continue;
     const d = gpsZuMeter(b.exif.lat, b.exif.lon, h.exif.lat, h.exif.lon); // x = Ost, z = −Nord
-    const r = Math.hypot(d.x, d.z), peil = Math.atan2(d.x, -d.z) - THREE.MathUtils.degToRad(h0);
+    const fehler = Math.max(b.exif.genauigkeit ?? 5, h.exif.genauigkeit ?? 5);
+    const r = Math.hypot(d.x, d.z) > fehler ? Math.hypot(d.x, d.z) : 0, peil = Math.atan2(d.x, -d.z) - THREE.MathUtils.degToRad(h0);
     b.pos = { x: r * Math.sin(peil), z: -r * Math.cos(peil) };
     b.yaw = ((b.exif.richtung - h0 + 540) % 360) - 180;
     b.quelle = 'gps';
@@ -340,11 +350,12 @@ function kiLageAusFotodaten() {
  * aufeinandergelegt, ausgehend von GPS und Kompass. Übernommen wird nur, was eindeutig passt; sonst bleibt die Lage.
  * Rückgabe: Anzahl der automatisch angelegten Fotos.
  */
-async function kiVerknuepfen(melden = true) {
+async function kiVerknuepfen(melden = true, alle = false) {
   if (ki.bilder.length < 2 || ki.verknuepfung) return 0;
   ki.verknuepfung = true;
   try {
     if (ki.bilder.some((b) => !b.kalib)) kiKalibrieren();
+    if (await raumModellDa()) return await kiRaumEinordnen(melden, alle);
     const { ergebnis } = await fotosVerknuepfen(ki.bilder, kiParam, (f) => zeigeMeldung(`Die Fotos werden miteinander verknüpft (lokal) … ${Math.round(f * 100)} %`));
     let n = 0;
     ergebnis.forEach((e, i) => {
@@ -358,6 +369,30 @@ async function kiVerknuepfen(melden = true) {
     return n;
   } catch (err) { console.error(err); zeigeMeldung('Das Verknüpfen der Fotos ist fehlgeschlagen: ' + (err.message || err)); return 0; }
   finally { ki.verknuepfung = false; }
+}
+/**
+ * Fotos mit dem Raum-Modell (Depth Anything 3, lokal) einordnen: Blickrichtung und Standort aus dem Bildinhalt.
+ * alle = false: nur Fotos, die noch nicht eingeordnet sind (von Hand gesetzte bleiben); alle = true: alle neu.
+ * Ist das Ergebnis unsicher (Kontrolle weicht ab), bleibt die bisherige Lage – deutlich als „unsicher“ markiert.
+ * Rückgabe: Anzahl der sicher eingeordneten Fotos.
+ */
+async function kiRaumEinordnen(melden, alle) {
+  const h = kiH(), p0 = kiParam(h);
+  const neue = ki.bilder.map((b, i) => i).filter((i) => i > 0 && (alle || !kiEingeordnet(ki.bilder[i])));
+  if (!neue.length) return 0;
+  const { lagen, dauer } = await raumEinordnen(ki.bilder, neue, (u, v) => tiefeBei(h.tiefe, h.kalib, p0, u, v),
+    (f, text) => zeigeMeldung(`Die Fotos werden räumlich eingeordnet (KI „Depth Anything 3“, lokal) … ${Math.round(f * 100)} % · ${text}`));
+  let n = 0;
+  for (const [i, e] of lagen) {
+    const b = ki.bilder[i];
+    b.abgleich = { art: 'raum', sicher: e.sicher, pruef: e.pruef };
+    if (e.sicher) { b.yaw = e.yaw; b.pos = { ...e.pos }; b.quelle = 'raum'; n++; }
+  }
+  ki.envSchluessel = ''; neuBauen(); kiFotoansicht(kiFotoIndex); zeichnePanel();
+  const unsicher = [...lagen].filter(([, e]) => !e.sicher).map(([i]) => i + 1);
+  if (melden) zeigeMeldung(`${n} von ${neue.length} Foto(s) räumlich eingeordnet (${Math.round(dauer)} s).`
+    + (unsicher.length ? ` Unsicher: Foto ${unsicher.join(', ')} – bitte im Lageplan einstellen.` : ' Im Lageplan bei Bedarf nachschieben.'));
+  return n;
 }
 /**
  * Verdeckte Bereiche aller Fotos mit der KI „LaMa“ ergänzen (einmal je Foto, lokal). Danach wird das Gelände mit
@@ -1006,7 +1041,11 @@ function farbknoepfe(ids, aktiv, hexFn, onWahl, nameFn = name) {
 }
 const setze = (feld, wert, neuePerspektive = false) => { zustand[feld] = wert; neuBauen(neuePerspektive); };
 
+// Während im Lageplan gezogen wird, darf die Seitenleiste nicht neu entstehen (sonst bricht das Ziehen ab, z. B. wenn
+// im Hintergrund das Ergänzen verdeckter Bereiche fertig wird). Das Neuzeichnen wird dann nach dem Loslassen nachgeholt.
+let lageplanZieht = false, panelNachholen = false;
 function zeichnePanel() {
+  if (lageplanZieht) { panelNachholen = true; return; }
   const panel = $('panel'), scroll = panel.scrollTop;
   const pool = poolDaten();
   const g = pool.groessen[zustand.groesseIdx];
@@ -1365,14 +1404,20 @@ function lageplanBlock() {
   const W = c.width, H = c.height;
   const welt2bild = (x, z) => [W / 2 + (x - anzeige.mx) * anzeige.mass, H / 2 + (z - anzeige.mz) * anzeige.mass];
   const bild2welt = (px, py) => [anzeige.mx + (px - W / 2) / anzeige.mass, anzeige.mz + (py - H / 2) / anzeige.mass];
-  const griff = (b) => { const y = THREE.MathUtils.degToRad(b.yaw), l = 5; return [b.pos.x + Math.sin(y) * l, b.pos.z - Math.cos(y) * l]; };
-  const zeichnen = () => {
-    const pts = ki.bilder.flatMap((b) => [[b.pos.x, b.pos.z], griff(b)]);
-    pts.push([zustand.ki.x, zustand.ki.z ?? -6]);
-    const xs = pts.map((q) => q[0]), zs = pts.map((q) => q[1]);
+  // Größen in Bildschirm-Pixeln (CSS): Das Canvas wird in der Seitenleiste verkleinert angezeigt, deshalb rechnen
+  // Griffe und Anfass-Bereiche mit dem tatsächlichen Anzeigemaßstab – sonst wären sie real nur ca. 5 px groß.
+  const css = () => W / (c.getBoundingClientRect().width || W);                      // Canvas-Pixel je CSS-Pixel
+  const GRIFF_ABSTAND = 48, GREIF_RADIUS = 22;                                         // CSS-Pixel (Finger: ca. 44 px)
+  // Richtungs-Griff in festem Bildschirm-Abstand vom Standort: liegt nie auf dem Standort, egal wie groß der Plan ist
+  const griff = (b) => { const y = THREE.MathUtils.degToRad(b.yaw), l = (GRIFF_ABSTAND * css()) / anzeige.mass; return [b.pos.x + Math.sin(y) * l, b.pos.z - Math.cos(y) * l]; };
+  const einpassen = () => { // Ausschnitt so wählen, dass Standorte, Griffe und Pool hineinpassen
+    const pts = ki.bilder.map((b) => [b.pos.x, b.pos.z]); pts.push([zustand.ki.x, zustand.ki.z ?? -6]);
+    const xs = pts.map((q) => q[0]), zs = pts.map((q) => q[1]), rand = 2 * (GRIFF_ABSTAND + GREIF_RADIUS) * css();
     anzeige.mx = (Math.min(...xs) + Math.max(...xs)) / 2; anzeige.mz = (Math.min(...zs) + Math.max(...zs)) / 2;
-    anzeige.mass = Math.min(W / (Math.max(...xs) - Math.min(...xs) + 8), H / (Math.max(...zs) - Math.min(...zs) + 8));
-    const g = c.getContext('2d'); g.clearRect(0, 0, W, H); g.fillStyle = '#eef3e8'; g.fillRect(0, 0, W, H);
+    anzeige.mass = Math.min((W - rand) / Math.max(Math.max(...xs) - Math.min(...xs) + 6, 8), (H - rand) / Math.max(Math.max(...zs) - Math.min(...zs) + 6, 8));
+  };
+  const zeichnen = () => {
+    const g = c.getContext('2d'), k = css(); g.clearRect(0, 0, W, H); g.fillStyle = '#eef3e8'; g.fillRect(0, 0, W, H);
     g.strokeStyle = 'rgba(0,0,0,.07)'; g.lineWidth = 1;                               // 1-m-Raster
     const [x0, z0] = bild2welt(0, 0), [x1, z1] = bild2welt(W, H);
     for (let x = Math.ceil(x0); x <= x1; x++) { const [px] = welt2bild(x, 0); g.beginPath(); g.moveTo(px, 0); g.lineTo(px, H); g.stroke(); }
@@ -1380,52 +1425,88 @@ function lageplanBlock() {
     // Pool
     const pool = poolDaten(), m = masse(pool, pool.groessen[zustand.groesseIdx]), dr = THREE.MathUtils.degToRad(zustand.ki.drehung);
     g.save(); const [ppx, ppy] = welt2bild(zustand.ki.x, zustand.ki.z ?? -6); g.translate(ppx, ppy); g.rotate(dr);
-    g.fillStyle = 'rgba(46,159,216,.75)'; g.strokeStyle = '#0e4f80'; g.lineWidth = 2;
+    g.fillStyle = 'rgba(46,159,216,.75)'; g.strokeStyle = '#0e4f80'; g.lineWidth = 2 * k;
     g.beginPath(); g.roundRect(-m.L / 2 * anzeige.mass, -m.B / 2 * anzeige.mass, m.L * anzeige.mass, m.B * anzeige.mass, m.form === 'rechteck' ? 2 : m.B / 2 * anzeige.mass); g.fill(); g.stroke(); g.restore();
-    // Fotos: Blickkegel, Standort, Griff
-    ki.bilder.forEach((b, i) => {
-      const [px, py] = welt2bild(b.pos.x, b.pos.z), y = THREE.MathUtils.degToRad(b.yaw), hw = THREE.MathUtils.degToRad(kiBildwinkel(b) / 2), l = 7 * anzeige.mass;
-      g.fillStyle = FOTO_FARBEN[i] + '33'; g.strokeStyle = FOTO_FARBEN[i]; g.lineWidth = 1.5;
+    // Fotos: Blickkegel, Standort, Griff – das gezeigte Foto zuletzt (liegt oben, wird beim Anfassen bevorzugt)
+    const reihe = ki.bilder.map((b, i) => i).filter((i) => i !== kiFotoIndex); if (ki.bilder[kiFotoIndex]) reihe.push(kiFotoIndex);
+    for (const i of reihe) {
+      const b = ki.bilder[i], [px, py] = welt2bild(b.pos.x, b.pos.z), y = THREE.MathUtils.degToRad(b.yaw), hw = THREE.MathUtils.degToRad(kiBildwinkel(b) / 2);
+      const l = Math.max(7 * anzeige.mass, (GRIFF_ABSTAND + 20) * k), aktiv = i === kiFotoIndex;
+      g.fillStyle = FOTO_FARBEN[i] + (aktiv ? '55' : '26'); g.strokeStyle = FOTO_FARBEN[i]; g.lineWidth = (aktiv ? 2.5 : 1.5) * k;
       g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.sin(y - hw) * l, py - Math.cos(y - hw) * l); g.lineTo(px + Math.sin(y + hw) * l, py - Math.cos(y + hw) * l); g.closePath(); g.fill(); g.stroke();
       const [gx, gy] = welt2bild(...griff(b));
       g.beginPath(); g.moveTo(px, py); g.lineTo(gx, gy); g.stroke();
-      g.fillStyle = '#fff'; g.beginPath(); g.arc(gx, gy, 6, 0, 7); g.fill(); g.stroke();             // Griff: Richtung
-      g.fillStyle = FOTO_FARBEN[i]; g.beginPath(); g.arc(px, py, 8, 0, 7); g.fill();                     // Standort
-      g.fillStyle = '#fff'; g.font = 'bold 11px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(i + 1), px, py + 0.5);
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(gx, gy, 9 * k, 0, 7); g.fill(); g.stroke();          // Griff: Richtung
+      g.fillStyle = FOTO_FARBEN[i]; g.beginPath(); g.arc(px, py, 11 * k, 0, 7); g.fill();              // Standort
+      if (aktiv) { g.strokeStyle = '#1d2330'; g.lineWidth = 2 * k; g.stroke(); }
+      g.fillStyle = '#fff'; g.font = `bold ${Math.round(12 * k)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(i + 1), px, py + 0.5);
+    }
+    g.fillStyle = '#5a6b77'; g.font = `${Math.round(11 * k)}px system-ui`; g.textAlign = 'left'; g.fillText('1 Kästchen = 1 m · Punkt antippen = diese Ansicht', 8, H - 8);
+  };
+  /** Was liegt unter dem Finger? Das nächste Ziel gewinnt; bei Gleichstand das gezeigte Foto. Sonst der Pool (Fläche + Rand). */
+  const treffer = (px, py) => {
+    const r = GREIF_RADIUS * css(), kandidaten = [];
+    ki.bilder.forEach((b, i) => {
+      for (const [art, [x, z]] of [['richtung', griff(b)], ['standort', [b.pos.x, b.pos.z]]]) {
+        const [qx, qy] = welt2bild(x, z), d = Math.hypot(qx - px, qy - py);
+        if (d < r) kandidaten.push({ art, i, d: d - (i === kiFotoIndex ? 3 * css() : 0) });
+      }
     });
-    g.fillStyle = '#5a6b77'; g.font = '11px system-ui'; g.textAlign = 'left'; g.fillText('1 Kästchen = 1 m', 8, H - 8);
+    if (kandidaten.length) return kandidaten.sort((a, b) => a.d - b.d)[0];
+    const pool = poolDaten(), m = masse(pool, pool.groessen[zustand.groesseIdx]), dr = THREE.MathUtils.degToRad(zustand.ki.drehung);
+    const [wx, wz] = bild2welt(px, py), dx = wx - zustand.ki.x, dz = wz - (zustand.ki.z ?? -6);
+    const lx = dx * Math.cos(dr) + dz * Math.sin(dr), lz = -dx * Math.sin(dr) + dz * Math.cos(dr), rw = r / anzeige.mass;
+    return Math.abs(lx) < m.L / 2 + rw && Math.abs(lz) < m.B / 2 + rw ? { art: 'pool' } : null;
   };
   let ziehen = null;
   const punkt = (e) => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * (W / r.width), (e.clientY - r.top) * (H / r.height)]; };
   c.addEventListener('pointerdown', (e) => {
-    const [px, py] = punkt(e), nah = (x, z, r) => { const [qx, qy] = welt2bild(x, z); return Math.hypot(qx - px, qy - py) < r; };
-    ki.bilder.forEach((b, i) => { if (!ziehen && nah(...griff(b), 10)) ziehen = { art: 'richtung', i }; });
-    ki.bilder.forEach((b, i) => { if (!ziehen && nah(b.pos.x, b.pos.z, 11)) ziehen = { art: 'standort', i }; });
-    if (!ziehen && nah(zustand.ki.x, zustand.ki.z ?? -6, 30)) ziehen = { art: 'pool' };
-    if (ziehen) { ziehen.fest = { ...anzeige }; c.setPointerCapture(e.pointerId); e.preventDefault(); }
+    const [px, py] = punkt(e);
+    ziehen = treffer(px, py);
+    if (ziehen) {
+      // Versatz zwischen Finger und Punkt merken: Der Punkt springt beim Greifen nicht unter den Finger
+      const [wx, wz] = bild2welt(px, py), b = ki.bilder[ziehen.i];
+      ziehen.versatz = ziehen.art === 'pool' ? [zustand.ki.x - wx, (zustand.ki.z ?? -6) - wz] : ziehen.art === 'standort' ? [b.pos.x - wx, b.pos.z - wz] : [0, 0];
+      ziehen.start = [px, py]; ziehen.bewegt = false; lageplanZieht = true; c.setPointerCapture(e.pointerId); e.preventDefault(); }
   });
   c.addEventListener('pointermove', (e) => {
-    if (!ziehen) return;
-    Object.assign(anzeige, ziehen.fest);                                               // Maßstab beim Ziehen festhalten
-    const [x, z] = bild2welt(...punkt(e));
+    if (!ziehen) { c.style.cursor = treffer(...punkt(e)) ? 'grab' : 'default'; return; }
+    const [px, py] = punkt(e);
+    if (!ziehen.bewegt && Math.hypot(px - ziehen.start[0], py - ziehen.start[1]) < 4 * css()) return; // kleines Zittern ist noch kein Ziehen
+    ziehen.bewegt = true; c.style.cursor = 'grabbing';
+    const [wx, wz] = bild2welt(px, py), x = wx + ziehen.versatz[0], z = wz + ziehen.versatz[1]; // Maßstab bleibt beim Ziehen fest
     if (ziehen.art === 'pool') { zustand.ki.x = x; zustand.ki.z = z; }
     else { const b = ki.bilder[ziehen.i];
       if (ziehen.art === 'standort') b.pos = { x, z };
       else b.yaw = THREE.MathUtils.radToDeg(Math.atan2(x - b.pos.x, -(z - b.pos.z)));
       b.quelle = 'hand'; }
     neuBauen(false, false); kiLageAnwenden();
-    const g = c.getContext('2d'); const alt = { ...anzeige }; zeichnen(); Object.assign(anzeige, alt);
+    zeichnen();
   });
-  const ende = () => { if (!ziehen) return; ziehen = null; ki.envSchluessel = ''; neuBauen(); };
+  const ende = () => {
+    if (!ziehen) return;
+    const z = ziehen; ziehen = null; c.style.cursor = ''; lageplanZieht = false;
+    if (!z.bewegt) { // Antippen: zu diesem Foto
+      if (z.art !== 'pool' && z.i !== kiFotoIndex) { kiFotoansicht(z.i, false); zeichnen(); }
+      if (panelNachholen) { panelNachholen = false; zeichnePanel(); }
+      return;
+    }
+    panelNachholen = false; ki.envSchluessel = ''; neuBauen();                         // danach neu einpassen (Panel wird neu gezeichnet)
+  };
   c.addEventListener('pointerup', ende); c.addEventListener('pointercancel', ende);
-  zeichnen();
+  einpassen(); zeichnen();
+  // Erst nach dem Einfügen in die Seite ist die Anzeigegröße bekannt: dann Griffe und Schrift passend neu berechnen
+  requestAnimationFrame(() => { if (!ziehen) { einpassen(); zeichnen(); } });
   const gps = ki.bilder.every((b) => b.exif?.lat !== undefined && b.exif?.richtung !== undefined);
   const zurueck = el('button', { type: 'button', className: 'knopf hell', textContent: 'Lage wieder aus GPS und Kompass', disabled: !gps });
   zurueck.addEventListener('click', () => { kiLageAusFotodaten(); ki.bilder.forEach((b) => { b.abgleich = null; }); ki.envSchluessel = ''; neuBauen(); });
   const automatisch = el('button', { type: 'button', className: 'knopf', textContent: 'Fotos automatisch verknüpfen' });
-  automatisch.addEventListener('click', async () => { automatisch.disabled = true; await kiVerknuepfen(); zeichnePanel(); });
-  const stand = ki.bilder.slice(1).filter((b) => b.abgleich).map((b) => `Foto ${ki.bilder.indexOf(b) + 1}: ${b.abgleich.sicher
-    ? `automatisch angelegt (${Math.round(b.abgleich.guete * 100)} % Übereinstimmung)` : 'keine eindeutige Übereinstimmung – Lage aus GPS/Hand'}`);
+  automatisch.addEventListener('click', async () => { automatisch.disabled = true; await kiVerknuepfen(true, true); zeichnePanel(); });
+  const grad = (w) => w.toLocaleString('de-DE', { maximumFractionDigits: 1 }) + '°';
+  const stand = ki.bilder.slice(1).filter((b) => b.abgleich).map((b) => `Foto ${ki.bilder.indexOf(b) + 1}: ${b.abgleich.art === 'raum'
+    ? (b.abgleich.sicher ? `räumlich eingeordnet (Kontrolle ${grad(b.abgleich.pruef)})${b.quelle === 'raum' ? '' : ', danach von Hand verändert'}`
+      : `Raum-Modell unsicher (Kontrolle ${grad(b.abgleich.pruef)}) – Lage ist nur ein Startwert, bitte einstellen`)
+    : b.abgleich.sicher ? `automatisch angelegt (${Math.round(b.abgleich.guete * 100)} % Übereinstimmung)` : 'keine eindeutige Übereinstimmung – Lage aus GPS/Hand'}`);
   const ansicht = kiAnsichtName(kiFotoIndex);
   const nurBild = el('button', { type: 'button', className: 'knopf' + (nurBildModus ? '' : ' hell'), textContent: nurBildModus ? `✓ Nur „${ansicht}“ – beenden` : `✥ Nur „${ansicht}“ verschieben` });
   nurBild.addEventListener('click', () => {
@@ -1438,8 +1519,8 @@ function lageplanBlock() {
     el('div', { className: 'knoepfe' }, nurBild),
     hinweis(nurBildModus ? `Aktiv: Den Pool im Bild ziehen verschiebt ihn nur in „${ansicht}“, die anderen Bilder bleiben unverändert.${kiFotoIndex ? ' Umschalt + Mausrad dreht dieses Bild.' : ''}`
       : 'Passt der Pool in einem Bild nicht genau: unten im Bild diese Ansicht wählen, hier einschalten und den Pool zurechtziehen.'),
-    hinweis(gps ? 'Standorte und Blickrichtungen kommen aus GPS und Kompass der Fotos (auf ca. 2–5 m bzw. 5–10° genau) und werden danach automatisch an Hecken, Wänden und Bäumen abgeglichen, die auf mehreren Fotos zu sehen sind. Zum Feinjustieren: farbigen Punkt ziehen = Standort, weißen Griff ziehen = Blickrichtung, Pool ziehen = verschieben.'
-      : 'Die Fotos haben keine GPS-/Kompassdaten. „Fotos automatisch verknüpfen“ versucht, die Lage aus gemeinsamen Hecken, Wänden und Bäumen zu finden. Sonst Standort (farbiger Punkt) und Blickrichtung (weißer Griff) so ziehen, wie die Fotos aufgenommen wurden.'),
+    hinweis(gps ? (kiRaumDa ? 'Standorte und Blickrichtungen ordnet das Raum-Modell aus dem Bildinhalt ein; GPS und Kompass (auf ca. 2–5 m bzw. 5–10° genau) gelten nur, wo das Modell unsicher ist.' : 'Standorte und Blickrichtungen kommen aus GPS und Kompass der Fotos (auf ca. 2–5 m bzw. 5–10° genau) und werden danach automatisch an Hecken, Wänden und Bäumen abgeglichen, die auf mehreren Fotos zu sehen sind.') + ' Zum Feinjustieren: farbigen Punkt ziehen = Standort, weißen Griff ziehen = Blickrichtung, Pool ziehen = verschieben.'
+      : `Die Fotos haben keine GPS-/Kompassdaten. „Fotos automatisch verknüpfen“ ${kiRaumDa ? 'ordnet die Fotos mit dem Raum-Modell aus dem Bildinhalt ein (ca. 1 Minute je 2 Fotos)' : 'versucht, die Lage aus gemeinsamen Hecken, Wänden und Bäumen zu finden'}. Sonst Standort (farbiger Punkt) und Blickrichtung (weißer Griff) so ziehen, wie die Fotos aufgenommen wurden.`),
     c, el('div', { className: 'knoepfe' }, automatisch, zurueck),
     stand.length ? hinweis(stand.join(' · ')) : '',
   ];
@@ -1471,7 +1552,7 @@ function kiBedienung() {
   const messBlock = [
     el('h3', { textContent: 'Maßstab nachmessen (empfohlen)' }),
     hinweis('Zwei Punkte im Bild anklicken, deren echten Abstand du kennst – z. B. Kanten einer Terrassenplatte, Zaunfeld, Hauswandlänge. Danach die echte Länge eingeben: Der ganze Garten wird exakt darauf skaliert.'),
-    el('div', { className: 'knoepfe' }, knopf(messen.aktiv ? 'Messen beenden' : 'Zwei Punkte anklicken', () => { messen.aktiv = !messen.aktiv; if (messen.aktiv) messen.punkte.length = 0; messAnzeigen(); zeichnePanel(); }, !messen.aktiv)),
+    el('div', { className: 'knoepfe' }, knopf(messen.aktiv ? 'Messen beenden' : 'Zwei Punkte anklicken', () => { messen.aktiv = !messen.aktiv; messen.punkte.length = 0; messAnzeigen(); zeichnePanel(); }, !messen.aktiv)), // beenden = Punkte ausblenden
     gemessen ? [hinweis(`Gemessen: ${komma(gemessen.toFixed(2))} m`), el('label', { htmlFor: 'mess-laenge', textContent: 'Echte Länge (m)' }), laengeFeld,
       el('div', { className: 'knoepfe' }, knopf('Maßstab übernehmen', () => {
         const echt = parseFloat(String(laengeFeld.value).replace(',', '.'));
@@ -1486,7 +1567,7 @@ function kiBedienung() {
         const abstand = Math.hypot(p.x, p.z ?? 0);
         kiMassstab(hoehe);
         const zurueckgesetzt = kiPoolVorKamera(abstand);
-        messen.aktiv = false;
+        messen.aktiv = false; messen.punkte.length = 0;                                   // Messpunkte nach dem Übernehmen ausblenden
         neuBauen(); messAnzeigen(); kiFotoansicht(kiFotoIndex);
         zeigeMeldung(`Maßstab übernommen: Faktor ${komma(f.toFixed(3))}, Kamerahöhe jetzt ${komma(p.hoehe.toFixed(2))} m.` + (zurueckgesetzt ? ' Der Pool wurde etwas nach hinten gesetzt, damit er ganz vor der Kamera bleibt.' : ''));
       })), massWarnung] : (messen.aktiv ? hinweis(messen.punkte.length ? 'Jetzt den zweiten Punkt anklicken.' : 'Ersten Punkt im Bild anklicken.') : ''),
@@ -1576,7 +1657,7 @@ $('ki-datei-weitere').addEventListener('change', async (e) => { // weiteres Foto
       b.yaw = [90, -90, 180, 45, -45].find((w) => !belegt.includes(w)) ?? 0;
       ki.bilder.push(b);
     }
-    kiLageAusFotodaten();
+    kiLageAusFotodaten(true); // schon eingeordnete Fotos bleiben (Anker für das neue)
     ki.schluessel = ''; neuBauen(); kiFotoansicht(ki.bilder.length - 1);
     const auto = await kiVerknuepfen(false);
     await kiVerdecktesFuellen();

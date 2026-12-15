@@ -29,7 +29,11 @@ export function ueberdachungStatus(u, pool, m, rand) {
 export function abdeckungStatus(a, pool, m) {
   const b = bedingungen(a.bedingungen, pool, m);
   if (!b.ok) return b;
-  if (a.id === 'safty_individual' && !saftyGroesse(a, m)) return nein(a.bedingungen.grund_groesse);
+  if (a.id === 'safty_individual' && !saftyGroesse(a, m)) { // Grund aus den Größen der Produktdaten
+    const tol = Math.round((a.bedingungen.groesse_toleranz_m ?? 0.25) * 100);
+    const liste = a.groessen.map((g) => `${fmt(g.innen[0])} × ${fmt(g.innen[1])}`);
+    return nein(`${a.name} gibt es nur in ${liste.slice(0, -1).join(', ')} und ${liste.at(-1)} m (± ${tol} cm) – für ${fmt(m.L)} × ${fmt(m.B)} m passt keine Größe.`);
+  }
   return ok;
 }
 

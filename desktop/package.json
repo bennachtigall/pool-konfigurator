@@ -1,0 +1,53 @@
+{
+  "name": "poolmaris-pool-konfigurator",
+  "productName": "poolmaris Pool-Konfigurator",
+  "version": "1.0.0",
+  "description": "3D-Pool-Konfigurator von poolmaris (lokal, ohne Internet)",
+  "author": "poolmaris",
+  "private": true,
+  "main": "haupt.js",
+  "scripts": {
+    "kopieren": "node kopieren.mjs",
+    "start": "node kopieren.mjs && electron .",
+    "windows": "node kopieren.mjs && electron-builder --win nsis --x64"
+  },
+  "build": {
+    "appId": "de.poolmaris.konfigurator",
+    "productName": "poolmaris Pool-Konfigurator",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "haupt.js",
+      "package.json",
+      "app/**/*"
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "app/app-ki/modelle/**"
+    ],
+    "publish": null,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "poolmaris Pool-Konfigurator",
+      "artifactName": "poolmaris-Pool-Konfigurator-Setup-${version}.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  }
+}

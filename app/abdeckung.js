@@ -8,8 +8,11 @@ const fmt = (z) => String(Math.round(z * 100) / 100).replace('.', ',');
 
 /** Safty: kleinste Größe, deren Innenmaß das Becken (Länge × Breite) umfasst. */
 export function saftyGroesse(a, m) {
-  const g = a.groessen.filter((x) => x.innen[0] >= m.L - 0.25 && x.innen[1] >= m.B - 0.25)
-    .sort((p, q) => p.innen[0] * p.innen[1] - q.innen[0] * q.innen[1])[0];
+  // Passend = Innenmaß weicht in Länge UND Breite höchstens um die Toleranz ab – in beide Richtungen
+  // (vorher nur „nicht zu klein“: Bei 8 × 3,5 m wurde so die 50 cm zu breite 8 × 4 m gewählt).
+  const tol = a.bedingungen?.groesse_toleranz_m ?? 0.25;
+  const g = a.groessen.filter((x) => Math.abs(x.innen[0] - m.L) <= tol + 1e-9 && Math.abs(x.innen[1] - m.B) <= tol + 1e-9)
+    .sort((p, q) => Math.abs(p.innen[0] - m.L) + Math.abs(p.innen[1] - m.B) - Math.abs(q.innen[0] - m.L) - Math.abs(q.innen[1] - m.B))[0];
   return g || null;
 }
 

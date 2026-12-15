@@ -970,7 +970,8 @@
           "oval"
         ],
         "grund_form": "Safety Individual gibt es für Rechteck- und Ovalpools.",
-        "grund_groesse": "Die Safty-Abdeckung gibt es erst ab 6 × 3 m Beckenmaß und bis 9 × 4,5 m."
+        "grund_groesse": "Die Safty-Abdeckung gibt es erst ab 6 × 3 m Beckenmaß und bis 9 × 4,5 m.",
+        "groesse_toleranz_m": 0.25
       },
       "datenblatt_name": "Evolée",
       "profilabstand_m": 1.0,
