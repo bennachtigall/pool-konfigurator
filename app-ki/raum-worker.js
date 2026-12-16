@@ -4,8 +4,8 @@
 import * as ort from './lib/ort/ort.wasm.min.mjs';
 
 ort.env.wasm.wasmPaths = new URL('./lib/ort/', import.meta.url).href;
-// Ein Rechenkern: Mehrere Kerne (WASM-Threads) innerhalb dieses Workers blieben im Test in Chrome und Safari beim
-// Laden hängen. Schneller wird es später in der Desktop-App (eigene Laufzeit); ?kerne=N nur für Tests.
+// Rechenkerne kommen als ?kerne=N von raum.js: 1 im Browser (mehrere Kerne blieben dort in Chrome und Safari beim Laden
+// hängen), bis zu 4 in der Desktop-App (dort im Test stabil und etwa doppelt so schnell).
 ort.env.wasm.numThreads = +new URL(import.meta.url).searchParams.get('kerne') || 1;
 ort.env.wasm.proxy = false;
 

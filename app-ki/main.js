@@ -1690,7 +1690,7 @@ async function kiFotoVerarbeiten(d, nummer) {
   let url = roh;
   try {
     let img = await new Promise((ok, f) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => f(new Error(istHeic(d)
-      ? `„${d.name}“ ist ein HEIC-Foto (iPhone). Dieser Browser kann HEIC nicht öffnen – bitte Safari verwenden oder die Fotos als JPG speichern (iPhone: Einstellungen › Kamera › Formate › „Maximale Kompatibilität“).`
+      ? `„${d.name}“ ist ein HEIC-Foto (iPhone). ${/Electron/.test(navigator.userAgent) ? 'Die App kann HEIC nicht öffnen – bitte' : 'Dieser Browser kann HEIC nicht öffnen – bitte Safari verwenden oder'} die Fotos als JPG speichern (iPhone: Einstellungen › Kamera › Formate › „Maximale Kompatibilität“).`
       : `„${d.name}“ konnte nicht geöffnet werden.`)); i.src = roh; });
     const max = 4096;
     if (Math.max(img.naturalWidth, img.naturalHeight) > max) { // sehr große Handyfotos verkleinern (Grafikspeicher, Rechenzeit)
@@ -1822,6 +1822,8 @@ function konfigurationSpeichern() {
 async function konfigurationLaden(datei) {
   try {
     const neu = konfigLesen(await datei.text(), daten, zustand);
+    // Andere Kamerahöhe in der Datei, während Gartenfotos geladen sind: Standorte der Fotos im selben Verhältnis mitnehmen
+    if (ki.bilder.length && neu.ki?.hoehe > 0 && neu.ki.hoehe !== zustand.ki.hoehe) kiMassstab(neu.ki.hoehe);
     Object.assign(zustand, neu);
     neuBauen(true);
     zeigeMeldung(`Konfiguration „${datei.name}“ geladen.${meldungKorrektur ? ' ' + meldungKorrektur : ''}`);

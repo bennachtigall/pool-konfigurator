@@ -42,9 +42,16 @@ export async function raumModellDa() {
   return vorhanden;
 }
 
+// Rechenkerne: In der Desktop-App (abgeschottete Laufzeit, crossOriginIsolated) bis zu 4 – im Test 81 s statt 147 s bei
+// gleichem Ergebnis. Im Browser blieb das Laden mit mehreren Kernen hängen, dort bleibt es bei 1. Hängt es doch
+// (kein Rechenbeginn nach 3 Minuten), wird mit einem Kern neu gestartet.
+let kerneWunsch = self.crossOriginIsolated && /Electron/.test(navigator.userAgent)
+  ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1;
+const WACHE_MS = 180000;
+
 function rechnerHolen() {
   if (rechner) return rechner;
-  rechner = new Worker(new URL('./raum-worker.js', import.meta.url), { type: 'module' });
+  rechner = new Worker(new URL(`./raum-worker.js?kerne=${kerneWunsch}`, import.meta.url), { type: 'module' });
   rechner.onmessage = (e) => { const o = offen.get(e.data.id); if (!o) return;
     if (e.data.art === 'status') o.status(e.data);
     else { offen.delete(e.data.id); e.data.art === 'fertig' ? o.ok(e.data) : o.fehler(new Error(e.data.text)); } };
@@ -62,8 +69,15 @@ export function raumAbbrechen() {
 
 function rechnen(bilder, status) {
   return new Promise((ok, fehler) => {
-    const id = naechsteId++;
-    offen.set(id, { ok, fehler, status });
+    const id = naechsteId++, kopie = kerneWunsch > 1 ? bilder.slice() : null;     // Kopie für einen Neustart mit 1 Kern
+    let wache = null;
+    const ende = () => clearTimeout(wache);
+    offen.set(id, { ok: (d) => { ende(); ok(d); }, fehler: (e) => { ende(); fehler(e); }, status: (s) => { if (s.text === 'rechnet') ende(); status(s); } });
+    if (kopie) wache = setTimeout(() => { // mehrere Kerne: Laden hängt → mit einem Kern neu
+      if (!offen.has(id)) return;
+      offen.delete(id); rechnerBeenden(); kerneWunsch = 1;
+      rechnen(kopie, status).then(ok, fehler);
+    }, WACHE_MS);
     rechnerHolen().postMessage({ id, bilder, alle: true }, [bilder.buffer]);   // alle Tiefen: Bodenebene, Kamerahöhen
   });
 }

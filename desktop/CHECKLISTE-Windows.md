@@ -27,10 +27,14 @@ Bitte jeden Punkt abhaken. Wenn etwas nicht stimmt: Nummer + kurze Beschreibung 
 - [ ] Beim Start der App erscheint die Frage „Schnell oder Genau“
 - [ ] **Schnell** wählen, 2–4 Gartenfotos laden: Zeit bis „3D-Garten … erstellt (Schnell-Modus)“: ______ Sekunden
 - [ ] Danach unter „Garten & Ansicht“ „Genau berechnen“ drücken: Zeit bis „Genau berechnet“: ______ Minuten
+  (Die Desktop-App rechnet jetzt mit bis zu 4 Rechenkernen – auf dem Mac 80 s statt 147 s. Bitte im Task-Manager schauen, ob mehrere Kerne ausgelastet sind.)
 - [ ] Kamerahöhe steht jetzt standardmäßig auf 1,35 m (Brusthöhe)
 - [ ] Schnell-Modus mit Fotos **ohne** GPS: Meldung „bitte Standort und Blickrichtung im Lageplan einstellen“ (keine falsche Verknüpfung mehr)
 - [ ] Schnell-Modus mit Handyfotos **mit** GPS: Meldung „Lage aus GPS und Kompass“, Fotos im Lageplan an plausiblen Stellen
 - [ ] Während „Genau“ rechnet, „Neu beginnen“ mit anderen Fotos: Die neuen Fotos werden richtig eingeordnet (nicht mit den Lagen der alten)
+- [ ] Ein iPhone-Foto im HEIC-Format laden: verständliche Meldung „als JPG speichern“ (kein Hinweis auf Safari)
+- [ ] Mit KI-Garten: Screenshot, 3D-Modell (GLB), Konfiguration speichern und Zusammenfassung drucken – öffnet sich jeweils der Speichern-/Drucken-Dialog?
+- [ ] Gespeicherte Konfiguration wieder laden, während die Gartenfotos geladen sind: Pool und Garten passen weiter zusammen
 - [ ] App neu starten, **Genau** wählen, dieselben Fotos laden, **Zeit stoppen** bis „3D-Garten aus … erstellt“: ______ Minuten
 - [ ] Während es rechnet, in ein anderes Programm wechseln und nach 2 Minuten zurück: Ist es spürbar weitergekommen (nicht hängen geblieben)?
 - [ ] Task-Manager offen lassen, höchsten Speicherbedarf der App notieren: ______ GB
