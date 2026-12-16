@@ -53,6 +53,12 @@ function rechnerHolen() {
 }
 /** Hintergrund-Rechner beenden: gibt den Speicher des Modells frei (wird danach bei Bedarf neu geladen). */
 function rechnerBeenden() { rechner?.terminate(); rechner = null; }
+/** Laufende Rechnung abbrechen (Fotos wurden geändert – das Ergebnis würde nicht mehr gebraucht). true = es lief etwas. */
+export function raumAbbrechen() {
+  if (!offen.size) return false;
+  for (const o of offen.values()) o.fehler(new Error('abgebrochen'));
+  offen.clear(); rechnerBeenden(); return true;
+}
 
 function rechnen(bilder, status) {
   return new Promise((ok, fehler) => {

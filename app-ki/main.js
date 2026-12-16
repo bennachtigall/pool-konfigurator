@@ -18,16 +18,18 @@ import { KI_STANDARD, kalibrieren, gelaendeBauen, poolAussparung, bodenAbstand, 
 import { lamaFuellen } from './fuellen.js';
 import { exifLesen, bildwinkelAusF35, gpsZuMeter, istHeic } from './exif.js';
 import { fotosVerknuepfen } from './verknuepfen.js';
-import { raumModellDa, raumEinordnen } from './raum.js';
+import { raumModellDa, raumEinordnen, raumAbbrechen } from './raum.js';
 // Raum-Modell vorhanden? (nicht auf GitHub Pages: Datei zu groß). Dann beim Start fragen: schnell oder genau rechnen.
 // kiGenau: Gartenfotos mit Raum-Modell einordnen und Verdecktes mit KI ergänzen (Minuten) – sonst schnell (ca. 1 Minute).
 let kiRaumDa = false, kiGenau = false;
+const kiMitFuellen = () => kiGenau || !kiRaumDa; // ohne Raum-Modell (Web-Version) wie bisher immer mit KI-Füllen
 raumModellDa().then((da) => {
   kiRaumDa = da;
   if (!da) return;
   const wahl = $('modus-wahl'); wahl.hidden = false;
   wahl.querySelectorAll('[data-modus]').forEach((k) => k.addEventListener('click', () => { kiGenau = k.dataset.modus === 'genau'; wahl.hidden = true; zeichnePanel(); }));
   wahl.querySelector('[data-modus="schnell"]').focus();
+  wahl.addEventListener('keydown', (e) => { if (e.key === 'Escape') wahl.querySelector('[data-modus="schnell"]').click(); });
 });
 import { GARTEN_STANDARD, RICHTUNGEN, bilderHinzu, bildEntfernen, bildRichtung, gartenBilder, gartenUmgebung, gartenBoden, panoramaBauen } from './garten3d.js';
 import { GroundedSkybox } from './lib/GroundedSkybox.js';
@@ -209,6 +211,10 @@ function kiLageAnwenden() {
   });
   const u = ki.uniforms; if (!u) return;
   u.uKamAnzahl.value = ki.bilder.length; u.uKamHoehe.value = zustand.ki.hoehe;
+  // Lücken mit echten Bildern der anderen Fotos füllen – nur wenn alle Fotos räumlich (Genau-Modus) eingeordnet sind;
+  // bei grob gesetzten Fotos würden die Bildteile an falschen Stellen erscheinen. Niedrige Qualität: aus (Leistung).
+  u.uLoch.value = kiGenau && qualitaet !== 'niedrig' && ki.bilder.length > 1
+    && ki.bilder.slice(1).every((b) => b.abgleich?.art === 'raum' && kiEingeordnet(b)) ? 1 : 0;
   ki.bilder.forEach((b, i) => {
     const y = THREE.MathUtils.degToRad(b.yaw);
     u.uKams.value[i].set(b.pos.x, b.pos.z, Math.sin(y), -Math.cos(y));
@@ -362,12 +368,28 @@ function kiLageAusFotodaten(nurOffene = false) {
  * Rückgabe: Anzahl der automatisch angelegten Fotos.
  */
 async function kiVerknuepfen(melden = true, alle = false) {
-  if (ki.bilder.length < 2 || ki.verknuepfung) return 0;
-  ki.verknuepfung = true;
+  // Läuft schon eine Rechnung (z. B. Fotos während des Einordnens neu geladen): erst abwarten, dann mit den aktuellen Fotos
+  while (ki.verknuepfung) await ki.verknuepfung.catch(() => {});
+  if (ki.bilder.length < 2) return 0;
+  const lauf = kiVerknuepfenLauf(melden, alle); ki.verknuepfung = lauf;
+  try { return await lauf; } finally { if (ki.verknuepfung === lauf) ki.verknuepfung = null; }
+}
+/** Wurden die Fotos geändert (neu geladen, hinzugefügt, entfernt), seit die Rechnung mit „vorher“ begann? */
+const kiFotosGeaendert = (vorher) => vorher.length !== ki.bilder.length || vorher.some((b, i) => ki.bilder[i] !== b);
+async function kiVerknuepfenLauf(melden, alle) {
+  const vorher = ki.bilder.slice(); ki.raumRichtung = 0;
   try {
     if (ki.bilder.some((b) => !b.kalib)) kiKalibrieren();
-    if (kiGenau && await raumModellDa()) return await kiRaumEinordnen(melden, alle);
+    if (kiGenau && await raumModellDa()) {
+      try { return await kiRaumEinordnen(melden, alle); }
+      catch (err) { // z. B. zu wenig Arbeitsspeicher: dann wenigstens die schnelle Verknüpfung
+        if (kiFotosGeaendert(vorher)) return 0; // absichtlich abgebrochen: Fotos wurden geändert
+        console.error(err);
+        zeigeMeldung('Das räumliche Einordnen ist fehlgeschlagen (' + (err.message || err) + ') – die Fotos werden stattdessen schnell verknüpft …');
+      }
+    }
     const { ergebnis } = await fotosVerknuepfen(ki.bilder, kiParam, (f) => zeigeMeldung(`Die Fotos werden miteinander verknüpft (lokal) … ${Math.round(f * 100)} %`));
+    if (kiFotosGeaendert(vorher)) return 0; // Fotos inzwischen geändert: Ergebnis gehört zu den alten Fotos
     let n = 0;
     ergebnis.forEach((e, i) => {
       const b = ki.bilder[i]; if (i === 0) return;
@@ -375,11 +397,10 @@ async function kiVerknuepfen(melden = true, alle = false) {
       if (e.sicher) { b.yaw = e.yaw; b.pos = { ...e.pos }; b.quelle = 'auto'; n++; }
     });
     ki.envSchluessel = ''; neuBauen(); kiFotoansicht(kiFotoIndex);
-    if (melden) zeigeMeldung(n ? `${n} von ${ki.bilder.length - 1} weiteren Fotos automatisch angelegt. Im Lageplan bei Bedarf nachschieben.`
+    if (melden) zeigeMeldung(n ? `${n} von ${ki.bilder.length - 1} weiteren Fotos automatisch angelegt. Bitte im Lageplan prüfen – diese Verknüpfung aus Grundrissen liegt oft daneben.`
       : 'Keine eindeutige Übereinstimmung zwischen den Fotos gefunden – die Lage bleibt wie bisher (GPS/Lageplan).');
     return n;
   } catch (err) { console.error(err); zeigeMeldung('Das Verknüpfen der Fotos ist fehlgeschlagen: ' + (err.message || err)); return 0; }
-  finally { ki.verknuepfung = false; }
 }
 /**
  * Fotos mit dem Raum-Modell (Depth Anything 3, lokal) einordnen: Blickrichtung und Standort aus dem Bildinhalt.
@@ -394,8 +415,10 @@ async function kiRaumEinordnen(melden, alle) {
   const h = kiH(), p0 = kiParam(h);
   const neue = ki.bilder.map((b, i) => i).filter((i) => i > 0 && (alle || !kiEingeordnet(ki.bilder[i])));
   if (!neue.length) return 0;
+  const vorher = ki.bilder.slice();
   const { lagen, kamera0, dauer } = await raumEinordnen(ki.bilder, neue, zustand.ki.hoehe, (u, v) => tiefeBei(h.tiefe, h.kalib, p0, u, v),
     (f, text) => zeigeMeldung(`Die Fotos werden räumlich eingeordnet (KI „Depth Anything 3“, lokal) … ${Math.round(f * 100)} % · ${text}`));
+  if (kiFotosGeaendert(vorher)) return 0; // Fotos während der Rechnung geändert: Ergebnis nicht auf die neuen Fotos legen
   const bogen = (g) => THREE.MathUtils.degToRad(g);
   let n = 0;
   for (const [i, e] of lagen) {
@@ -403,13 +426,15 @@ async function kiRaumEinordnen(melden, alle) {
     b.abgleich = { art: 'raum', sicher: e.sicher, pruef: e.pruef, standort: e.standortSicher, spanne: e.spanne };
     if (!e.sicher) continue;
     b.yaw = e.yaw; b.raumKamera = { neigung: bogen(e.neigung), roll: bogen(e.roll) };   // Richtung + Neigung aus dem Modell
-    b.pos = { ...e.pos }; b.quelle = 'raum';                                             // Standort: sicher oder Startwert
+    // Standort: sicher → aus dem Modell. Unsicher → Startwert aus dem Modell, außer das Foto hat GPS (gemessen, 2–5 m genau)
+    if (e.standortSicher || b.quelle !== 'gps') { b.pos = { ...e.pos }; b.quelle = 'raum'; }
     if (e.standortSicher) n++;
+    ki.raumRichtung++;                                                                   // Richtung eingeordnet (auch ohne sicheren Standort)
   }
   if (kamera0 && [...lagen.values()].some((e) => e.sicher)) ki.bilder[0].raumKamera = { neigung: bogen(kamera0.neigung), roll: bogen(kamera0.roll) };
   ki.envSchluessel = ''; neuBauen(); kiFotoansicht(kiFotoIndex); zeichnePanel();
   const unsicher = [...lagen].filter(([, e]) => !e.sicher).map(([i]) => i + 1);
-  const ohneStandort = [...lagen].filter(([, e]) => e.sicher && !e.standortSicher).map(([i]) => i + 1);
+  const ohneStandort = [...lagen].filter(([i, e]) => e.sicher && !e.standortSicher && ki.bilder[i].quelle !== 'gps').map(([i]) => i + 1);
   if (melden) zeigeMeldung(`${n} von ${neue.length} Foto(s) räumlich eingeordnet (${Math.round(dauer)} s).`
     + (unsicher.length ? ` Unsicher: Foto ${unsicher.join(', ')} – bitte im Lageplan einstellen.` : '')
     + (ohneStandort.length ? ` Foto ${ohneStandort.join(', ')}: Richtung übernommen, Standort unsicher – bitte im Lageplan prüfen.` : '')
@@ -421,11 +446,16 @@ async function kiRaumEinordnen(melden, alle) {
  * den ergänzten Hintergrundbildern neu gebaut. Rückgabe: true, wenn etwas ergänzt wurde.
  */
 async function kiVerdecktesFuellen() {
-  if (ki.fuellen) return false;
-  ki.fuellen = true;
+  // Läuft das Füllen schon (z. B. Fotos währenddessen neu geladen): abwarten, dann die noch offenen Fotos füllen
+  while (ki.fuellen) await ki.fuellen.catch(() => {});
+  const lauf = kiFuellenLauf(); ki.fuellen = lauf;
+  try { return await lauf; } finally { if (ki.fuellen === lauf) ki.fuellen = null; }
+}
+async function kiFuellenLauf() {
   let neu = 0;
   try {
     for (const b of ki.bilder.filter((x) => !x.fuellBild)) {
+      if (!ki.bilder.includes(b)) continue; // inzwischen entfernt oder neu geladen: nicht mehr rechnen
       const nr = ki.bilder.indexOf(b) + 1, { bild, maske } = hintergrundMaske(b.bild, b.tiefe);
       const fuell = await lamaFuellen(bild, maske, (t) => zeigeMeldung(`Foto ${nr}: ${t}`));
       // Tiefe des ergänzten Bildes: gibt dem Hintergrund hinter Büschen und Ecken eine echte Form (freies Umschauen)
@@ -438,7 +468,6 @@ async function kiVerdecktesFuellen() {
       neu++;
     }
   } catch (err) { console.error(err); zeigeMeldung('Die KI zum Ergänzen verdeckter Bereiche konnte nicht rechnen – es bleibt die einfache Füllung. ' + (err.message || err)); return false; }
-  finally { ki.fuellen = false; }
   if (neu && zustand.umgebung === 'ki') { ki.schluessel = ''; neuBauen(); }
   return neu > 0;
 }
@@ -1162,7 +1191,7 @@ function zeichnePanel() {
 
   // --- Garten & Ansicht ---
   root.append(abschnitt(['Garten & Ansicht', { rasen: 'Rasen', frei: 'Freies 3D-Modell', ki: 'KI-Garten aus Fotos', garten3d: 'Kundengarten 3D', foto: 'Fotomontage' }[zustand.umgebung]],
-    auswahl('Umgebung', [{ wert: 'rasen', text: 'Rasen' }, { wert: 'frei', text: 'Freies 3D-Modell (ohne Rasen)' }, { wert: 'ki', text: 'KI-Garten aus einem Foto (3D, neu)' }, { wert: 'garten3d', text: 'Kundengarten 3D (Fotos, zum Umschauen)' }, { wert: 'foto', text: 'Fotomontage (ein Foto, feste Ansicht)' }], zustand.umgebung, (v) => {
+    auswahl('Umgebung', [{ wert: 'rasen', text: 'Rasen' }, { wert: 'frei', text: 'Freies 3D-Modell (ohne Rasen)' }, { wert: 'ki', text: 'KI-Garten aus Fotos (3D)' }, { wert: 'garten3d', text: 'Kundengarten 3D (Fotos, zum Umschauen)' }, { wert: 'foto', text: 'Fotomontage (ein Foto, feste Ansicht)' }], zustand.umgebung, (v) => {
       const vorher = zustand.umgebung; zustand.umgebung = v; if (v !== 'frei') zustand.schnitt = 'aus';
       neuBauen(vorher === 'foto' && v !== 'foto'); groesseAnpassen();
       if (v === 'foto' && !fotoBild()) $('foto-datei').click(); // gleich nach dem Foto fragen
@@ -1523,11 +1552,17 @@ function lageplanBlock() {
   const zurueck = el('button', { type: 'button', className: 'knopf hell', textContent: 'Lage wieder aus GPS und Kompass', disabled: !gps });
   zurueck.addEventListener('click', () => { kiLageAusFotodaten(); ki.bilder.forEach((b) => { b.abgleich = null; b.raumKamera = null; }); ki.envSchluessel = ''; neuBauen(); });
   const automatisch = el('button', { type: 'button', className: 'knopf', textContent: 'Fotos automatisch verknüpfen' });
-  automatisch.addEventListener('click', async () => { automatisch.disabled = true; await kiVerknuepfen(true, true); zeichnePanel(); });
+  automatisch.addEventListener('click', async () => {
+    automatisch.disabled = true;
+    if (kiRaumDa && !kiGenau) { kiGenau = true; zeichnePanel(); }               // Desktop-App: mit dem Raum-Modell (genau)
+    await kiVerknuepfen(true, true);
+    if (kiGenau) await kiVerdecktesFuellen();
+    zeichnePanel();
+  });
   const grad = (w) => w.toLocaleString('de-DE', { maximumFractionDigits: 1 }) + '°';
   const stand = ki.bilder.slice(1).filter((b) => b.abgleich).map((b) => `Foto ${ki.bilder.indexOf(b) + 1}: ${b.abgleich.art === 'raum'
     ? (b.abgleich.sicher && b.abgleich.standort === false
-      ? `Richtung räumlich eingeordnet (Kontrolle ${grad(b.abgleich.pruef)}), Standort unsicher (Kamerahöhen passen nicht zusammen) – nur Startwert, bitte im Lageplan prüfen${b.quelle === 'raum' ? '' : ' (von Hand verändert)'}`
+      ? `Richtung räumlich eingeordnet (Kontrolle ${grad(b.abgleich.pruef)}), ${b.quelle === 'gps' ? 'Standort aus GPS (Raum-Modell dort unsicher)' : `Standort unsicher (Kamerahöhen passen nicht zusammen) – nur Startwert, bitte im Lageplan prüfen${b.quelle === 'raum' ? '' : ' (von Hand verändert)'}`}`
       : b.abgleich.sicher ? `räumlich eingeordnet (Kontrolle ${grad(b.abgleich.pruef)})${b.quelle === 'raum' ? '' : ', danach von Hand verändert'}`
       : `Raum-Modell unsicher (Kontrolle ${grad(b.abgleich.pruef)}) – Lage ist nur ein Startwert, bitte einstellen`)
     : b.abgleich.sicher ? `automatisch angelegt (${Math.round(b.abgleich.guete * 100)} % Übereinstimmung)` : 'keine eindeutige Übereinstimmung – Lage aus GPS/Hand'}`);
@@ -1543,8 +1578,8 @@ function lageplanBlock() {
     el('div', { className: 'knoepfe' }, nurBild),
     hinweis(nurBildModus ? `Aktiv: Den Pool im Bild ziehen verschiebt ihn nur in „${ansicht}“, die anderen Bilder bleiben unverändert.${kiFotoIndex ? ' Umschalt + Mausrad dreht dieses Bild.' : ''}`
       : 'Passt der Pool in einem Bild nicht genau: unten im Bild diese Ansicht wählen, hier einschalten und den Pool zurechtziehen.'),
-    hinweis(gps ? (kiRaumDa && kiGenau ? 'Standorte und Blickrichtungen ordnet das Raum-Modell aus dem Bildinhalt ein; GPS und Kompass (auf ca. 2–5 m bzw. 5–10° genau) gelten nur, wo das Modell unsicher ist.' : 'Standorte und Blickrichtungen kommen aus GPS und Kompass der Fotos (auf ca. 2–5 m bzw. 5–10° genau) und werden danach automatisch an Hecken, Wänden und Bäumen abgeglichen, die auf mehreren Fotos zu sehen sind.') + ' Zum Feinjustieren: farbigen Punkt ziehen = Standort, weißen Griff ziehen = Blickrichtung, Pool ziehen = verschieben.'
-      : `Die Fotos haben keine GPS-/Kompassdaten. „Fotos automatisch verknüpfen“ ${kiRaumDa && kiGenau ? 'ordnet die Fotos mit dem Raum-Modell aus dem Bildinhalt ein (ca. 1 Minute je 2 Fotos)' : 'versucht, die Lage aus gemeinsamen Hecken, Wänden und Bäumen zu finden'}. Sonst Standort (farbiger Punkt) und Blickrichtung (weißer Griff) so ziehen, wie die Fotos aufgenommen wurden.`),
+    hinweis(gps ? (kiRaumDa && kiGenau ? 'Standorte und Blickrichtungen ordnet das Raum-Modell aus dem Bildinhalt ein; GPS und Kompass (auf ca. 2–5 m bzw. 5–10° genau) gelten nur, wo das Modell unsicher ist.' : `Standorte und Blickrichtungen kommen aus GPS und Kompass der Fotos (auf ca. 2–5 m bzw. 5–10° genau).${kiRaumDa ? ' Genauer: „Fotos automatisch verknüpfen“ ordnet sie mit dem Raum-Modell ein (einige Minuten).' : ''}`) + ' Zum Feinjustieren: farbigen Punkt ziehen = Standort, weißen Griff ziehen = Blickrichtung, Pool ziehen = verschieben.'
+      : `Die Fotos haben keine GPS-/Kompassdaten. „Fotos automatisch verknüpfen“ ${kiRaumDa ? 'ordnet die Fotos mit dem Raum-Modell aus dem Bildinhalt ein (einige Minuten)' : 'versucht, die Lage aus gemeinsamen Hecken, Wänden und Bäumen zu finden (oft ungenau – Ergebnis prüfen)'}. Sonst Standort (farbiger Punkt) und Blickrichtung (weißer Griff) so ziehen, wie die Fotos aufgenommen wurden.`),
     c, el('div', { className: 'knoepfe' }, automatisch, zurueck),
     stand.length ? hinweis(stand.join(' · ')) : '',
   ];
@@ -1586,7 +1621,7 @@ function kiBedienung() {
     const info = el('div', {}, el('span', { textContent: i === 0 ? 'Hauptfoto' : `Foto ${i + 1}` }),
       el('span', { className: 'klein-info', textContent: b.exif?.f35 ? `${b.exif.f35} mm (KB) → ${komma(kiBildwinkel(b).toFixed(1))}°` : 'Bildwinkel: Regler' }));
     info.append(regler(`Kippung Foto ${i + 1} (°)`, b.kippung ?? 0, -15, 15, 0.5, (v, fertig) => { b.kippung = v; if (fertig) neuBauen(false, true); }));
-    const knoepfe = el('div', { className: 'bild-knoepfe' }, knopf('Ansicht', () => kiFotoansicht(i, false), true), i > 0 ? knopf('Entfernen', () => { const [x] = ki.bilder.splice(i, 1); URL.revokeObjectURL(x.url); kiFotoIndex = 0; ki.schluessel = ''; neuBauen(); kiFotoansicht(0); }, true) : '');
+    const knoepfe = el('div', { className: 'bild-knoepfe' }, knopf('Ansicht', () => kiFotoansicht(i, false), true), i > 0 ? knopf('Entfernen', () => { const lief = raumAbbrechen(); const [x] = ki.bilder.splice(i, 1); URL.revokeObjectURL(x.url); kiFotoIndex = 0; ki.schluessel = ''; neuBauen(); kiFotoansicht(0); if (lief) kiVerknuepfen(true); }, true) : '');
     return el('div', { className: 'bildzeile' }, vorschau, info, knoepfe);
   });
   const messen = ki.messen ?? (ki.messen = { aktiv: false, punkte: [] });
@@ -1643,7 +1678,7 @@ function kiBedienung() {
     r('Helligkeit', 'helligkeit', 0.4, 1.6, 0.02),
     r('Schattenstärke', 'schatten', 0, 0.9, 0.02),
     unterEnde(),
-    el('div', { className: 'knoepfe' }, knopf('Zur Ansicht des Hauptfotos', () => kiFotoansicht(0), true), knopf('Einstellungen zurücksetzen', () => { zustand.ki = { ...KI_STANDARD }; neuBauen(true); }, true)),
+    el('div', { className: 'knoepfe' }, knopf('Zur Ansicht des Hauptfotos', () => kiFotoansicht(0), true), knopf('Einstellungen zurücksetzen', () => { kiMassstab(KI_STANDARD.hoehe); zustand.ki = { ...KI_STANDARD, freiUmschauen: false }; neuBauen(true); }, true)),
     hinweis('Grenze: Fotos zeigen nur die Vorderseite der Dinge. Weit weggedreht erscheinen hinter Bäumen oder Hausecken aufgefüllte oder gestreckte Stellen. Mehr Fotos vom selben Standpunkt verbessern das Rundum-Ergebnis.'),
   ];
 }
@@ -1681,13 +1716,16 @@ $('ki-datei').addEventListener('change', async (e) => { // neu beginnen: erstes 
     for (let i = 0; i < dateien.length; i++) neu.push(await kiFotoVerarbeiten(dateien[i], i + 1));
     ki.bilder.forEach((b) => URL.revokeObjectURL(b.url));
     neu.forEach((b, i) => { b.yaw = [0, 90, -90, 180][i]; });
+    raumAbbrechen(); // eine noch laufende Rechnung für die alten Fotos wird nicht mehr gebraucht
     ki.bilder = neu;
     const ausGps = kiLageAusFotodaten(); ki.schluessel = ''; ki.envSchluessel = ''; ki.messen = null; messAnzeigen(); kiFotoIndex = 0;
     zustand.umgebung = 'ki'; zustand.ki.z = null; zustand.ki.x = 0; zustand.schnitt = 'aus';
     neuBauen(true); kiFotoansicht(0);
-    const auto = neu.length > 1 ? await kiVerknuepfen(false) : 0;
-    const text = `3D-Garten aus ${neu.length} Foto(s) erstellt${neu[0].exif?.f35 ? ', Bildwinkel aus den Fotodaten' : ''}${neu.length > 1 ? (auto ? `, ${auto} Foto(s) automatisch verknüpft` : ausGps ? ', Lage aus GPS und Kompass' : ' – bitte die Lage im Lageplan einstellen') : ''}`;
-    if (!kiGenau) { zeigeMeldung(text + (kiRaumDa ? ' (Schnell-Modus). Genauer: unter „Garten & Ansicht“ „Genau berechnen“.' : '. Für exakten Maßstab: „Maßstab nachmessen“.')); return; }
+    // Automatisch eingeordnet wird nur mit dem Raum-Modell (Genau). Die schnelle Grundriss-Verknüpfung lag im Test ohne
+    // GPS bei beiden Testgärten völlig falsch und hat mit GPS die Standorte verschlechtert – sie läuft nur noch auf Knopfdruck.
+    const auto = neu.length > 1 && kiGenau ? await kiVerknuepfen(false) : 0;
+    const text = `3D-Garten aus ${neu.length} Foto(s) erstellt${neu[0].exif?.f35 ? ', Bildwinkel aus den Fotodaten' : ''}${neu.length > 1 ? (auto ? `, ${auto} Foto(s) automatisch verknüpft` : kiGenau && ki.raumRichtung ? `, Richtung von ${ki.raumRichtung} Foto(s) räumlich eingeordnet – ${ausGps ? 'Standorte aus GPS' : 'Standorte nur grob, bitte im Lageplan prüfen'}` : ausGps ? ', Lage aus GPS und Kompass' : ' – bitte Standort und Blickrichtung im Lageplan einstellen') : ''}`;
+    if (!kiMitFuellen()) { zeigeMeldung(text + ' (Schnell-Modus). Genauer: unter „Garten & Ansicht“ „Genau berechnen“.'); return; }
     zeigeMeldung(text + '. Verdeckte Bereiche werden jetzt noch mit KI ergänzt …');
     const gefuellt = await kiVerdecktesFuellen();
     zeigeMeldung(text + (gefuellt ? ', verdeckte Bereiche mit KI ergänzt' : '') + '. Für exakten Maßstab: „Maßstab nachmessen“.');
@@ -1700,12 +1738,12 @@ $('ki-datei-weitere').addEventListener('change', async (e) => { // weiteres Foto
       const b = await kiFotoVerarbeiten(d, ki.bilder.length + 1);
       const belegt = ki.bilder.map((x) => x.yaw);
       b.yaw = [90, -90, 180, 45, -45].find((w) => !belegt.includes(w)) ?? 0;
-      ki.bilder.push(b);
+      raumAbbrechen(); ki.bilder.push(b);
     }
     kiLageAusFotodaten(true); // schon eingeordnete Fotos bleiben (Anker für das neue)
     ki.schluessel = ''; neuBauen(); kiFotoansicht(ki.bilder.length - 1);
-    const auto = await kiVerknuepfen(false);
-    if (kiGenau) await kiVerdecktesFuellen();
+    const auto = kiGenau ? await kiVerknuepfen(false) : 0; // schnelle Verknüpfung nur auf Knopfdruck (siehe oben)
+    if (kiMitFuellen()) await kiVerdecktesFuellen();
     zeigeMeldung(auto ? `Foto hinzugefügt und automatisch mit den anderen verknüpft (${auto} Foto(s) angelegt). Im Lageplan bei Bedarf nachschieben.`
       : ki.bilder.every((b) => b.exif?.lat !== undefined) ? 'Foto hinzugefügt, Lage aus GPS und Kompass. Im Lageplan bei Bedarf nachschieben.' : 'Foto hinzugefügt. Im Lageplan Standort und Blickrichtung einstellen.');
   } catch (err) { console.error(err); zeigeMeldung('Die KI-Berechnung ist fehlgeschlagen: ' + (err.message || err)); }

@@ -141,9 +141,13 @@ const poolUniforms = () => ({
   uBoden: { value: 0 }, // 1 = Rasen/Wege überall auf die Bodenebene legen (nur freies Umschauen)
   // freies Umschauen: zweites Foto (uFuell, −1 = keins) füllt nur, was AUSSERHALB des Bildes von Foto A liegt
   uFuell: { value: -1 }, uKamVP: { value: [0, 1, 2, 3].map(() => new THREE.Matrix4()) }, uFrei: { value: 0 },
+  // Lücken mit echten Bildern füllen (Genau-Modus, Fotos räumlich eingeordnet): Was das gezeigte Foto A hinter Büschen,
+  // Bäumen usw. nicht sieht, zeigen die anderen Fotos, sofern sie es sehen. uTief[i]: Tiefe von Foto i (m, je Bildpunkt).
+  uLoch: { value: 0 }, uTief: { value: [null, null, null, null] },
 });
 /** Uniforms eines Fotos: gemeinsame Werte (Pool, Kameras, Auswahl) plus eigene Nummer und Schicht. */
-export const fotoUniforms = (gemeinsam, nr, schicht = {}) => ({ ...gemeinsam, uIch: { value: nr }, uVorhang: { value: schicht.vorhang ? 1 : 0 } });
+// art: 0 = Vorderebene, 1 = Vorhang, 2 = Hintergrund, 3 = Schatten – nur die Vorderebene füllt Lücken anderer Fotos
+export const fotoUniforms = (gemeinsam, nr, schicht = {}) => ({ ...gemeinsam, uIch: { value: nr }, uVorhang: { value: schicht.vorhang ? 1 : 0 }, uArt: { value: schicht.art ?? 0 } });
 /**
  * Shader-Ergänzung für alle Schichten eines Fotos:
  *  – Immer nur EIN Foto ist sichtbar (beim Wechsel zwei, fein gerastert überblendet). Es werden nie Bruchstücke
@@ -162,11 +166,26 @@ function poolShader(mat, uniforms) {
       uniform vec4 uKams[4]; uniform int uKamAnzahl; uniform float uKamHoehe; uniform int uIch;
       uniform int uZeigeA; uniform int uZeigeB; uniform float uMisch; uniform float uVorhang; uniform float uBoden;
       uniform int uFuell; uniform mat4 uKamVP[4]; uniform float uFrei;
+      uniform float uLoch; uniform sampler2D uTief[4]; uniform int uArt;
       varying vec3 vWelt0;
       // Liegt w im Bild von Foto j? (Sichtkegel der Fotokamera)
       bool imBild(int j, vec3 w) { vec4 c = uKamVP[j] * vec4(w, 1.0); return c.w > 0.0 && abs(c.x) < c.w * 0.995 && abs(c.y) < c.w * 0.995; }
       varying vec3 vWelt;
       vec3 fotoKamera() { return vec3(uKams[uIch].x, uKamHoehe, uKams[uIch].y); }
+      // Tiefe, die Foto A an dieser Bildstelle sieht (Sampler-Felder nur mit festem Index ansprechbar)
+      float tiefeVonA(vec2 uv) {
+        if (uZeigeA == 0) return texture2D(uTief[0], uv).r;
+        if (uZeigeA == 1) return texture2D(uTief[1], uv).r;
+        if (uZeigeA == 2) return texture2D(uTief[2], uv).r;
+        return texture2D(uTief[3], uv).r;
+      }
+      // Liegt w im Bild von Foto A, aber hinter dem, was A dort zeigt (z. B. Rasen hinter einem Busch)? Dann hat A
+      // dort keine echten Bildpunkte – ein anderes Foto darf sie zeigen. Was A selbst sieht, zeigt immer A.
+      bool fuerAVerdeckt(vec3 w) {
+        vec4 c = uKamVP[uZeigeA] * vec4(w, 1.0);
+        if (c.w <= 0.0 || abs(c.x) > c.w || abs(c.y) > c.w) return false;
+        return c.w > tiefeVonA(c.xy / c.w * 0.5 + 0.5) * 1.06 + 0.2; // planare Tiefe; 6 % + 20 cm Spielraum
+      }
       float rausch(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
       float poolSdf(vec3 w) { vec2 q = (uPoolInv * vec4(w, 1.0)).xz; vec2 d = abs(q) - (uHalb - uRadius); return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - uRadius; }`;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + kopf)
@@ -175,7 +194,10 @@ function poolShader(mat, uniforms) {
           // fast Bildpunkt für Bildpunkt gleich. Rund um den Pool immer (bis 25 cm); im freien Umschauen zusätzlich überall
           // Rasen und Wege bis ca. 15 cm Höhenfehler (weicher Übergang bis 30 cm, Hecken und Büsche bleiben stehen).
           vec3 w0 = (modelMatrix * vec4(transformed, 1.0)).xyz; vWelt0 = w0;
-          float f = (1.0 - smoothstep(0.15, 0.3, abs(w0.y))) * uBoden;
+          // Lückenfüller (anderes Foto): Boden immer einebnen, damit er nahtlos an den Boden von Foto A passt
+          bool lochAn = uLoch > 0.5 && uZeigeA == uZeigeB; // beim Überblenden zwischen zwei Fotos aus
+          float lueckeFoto = (lochAn && uIch != uZeigeA && uArt == 0) ? 1.0 : 0.0;
+          float f = (1.0 - smoothstep(0.15, 0.3, abs(w0.y))) * max(uBoden, lueckeFoto);
           if (uAktiv > 0.5) f = max(f, (1.0 - smoothstep(0.0, uRand, poolSdf(w0))) * step(abs(w0.y), 0.25));
           vec3 c = fotoKamera();
           if (f > 0.0 && c.y - w0.y > 0.05) {
@@ -183,14 +205,30 @@ function poolShader(mat, uniforms) {
             if (distance(wb.xz, c.xz) < 45.0) transformed += transpose(mat3(modelMatrix)) * ((wb - w0) * f);
           }
         }`)
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvWelt = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vWelt = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        // Lücken füllen: Vorhang und KI-ergänzter Hintergrund des gezeigten Fotos ganz nach hinten (Bildstelle bleibt
+        // gleich, nur die Tiefe ändert sich). Reihenfolge: echte Bildpunkte anderer Fotos, dann der ergänzte Hintergrund,
+        // zuletzt der gestreckte Vorhang (aus der Fotoposition ist er nur eine Linie, beim Bewegen sähe er verzogen aus).
+        // Aus der Fotoposition (bis ca. 1,5° Abweichung) bleibt der Vorhang vorn: Dort zeigt er die echten Bildpunkte dünner
+        // Äste und Kanten – so bleibt die Fotoansicht bildgenau.
+        // Lückenfüller 10 % weiter nach hinten (gleiche Bildstelle): Wo er fast gleich tief wie Foto A liegt, gewinnt A.
+        if (uLoch > 0.5 && uZeigeA == uZeigeB && uIch != uZeigeA && uArt == 0) { vec4 mv = modelViewMatrix * vec4(transformed, 1.0); mv.xyz *= 1.1; gl_Position = projectionMatrix * mv; }
+        if (uLoch > 0.5 && uZeigeA == uZeigeB && uIch == uZeigeA && (uArt == 1 || uArt == 2)) {
+          bool nah = uArt == 1 && dot(normalize(vWelt - fotoKamera()), normalize(vWelt - cameraPosition)) > 0.99966;
+          if (!nah) gl_Position.z = gl_Position.w * (uArt == 1 ? 0.99995 : 0.99990);
+        }`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + kopf)
       .replace('void main() {', `void main() {
         if (uAktiv > 0.5 && poolSdf(vWelt) < 0.0 && vWelt.y < 0.6) discard; // Loch für das Becken
         if (uKamAnzahl > 1) { // nur das gewählte Foto (beim Wechsel: zwei, gerastert überblendet)
           bool fuell = uFuell >= 0 && uIch == uFuell && uIch != uZeigeA && uIch != uZeigeB;
-          if (fuell) { if (imBild(uZeigeA, vWelt0)) discard; } // füllt nur, wo Foto A nichts zeigt – nie darüber
-          else {
+          bool loch = uLoch > 0.5 && uArt == 0 && uIch != uZeigeA && uZeigeA == uZeigeB;
+          if (fuell || loch) {
+            // außerhalb von Bild A: echte Bildpunkte anderer Fotos statt verschmierter Randfarben;
+            // innerhalb: nur wo A verdeckt ist (was A selbst sieht, zeigt immer A)
+            if (imBild(uZeigeA, vWelt0) ? !(loch && fuerAVerdeckt(vWelt)) : !(fuell || loch)) discard;
+          } else {
             if (uIch != uZeigeA && uIch != uZeigeB) discard;
             if (uZeigeA != uZeigeB && ((uIch == uZeigeB) != (rausch(gl_FragCoord.xy) < uMisch))) discard;
           }
@@ -204,7 +242,7 @@ function poolShader(mat, uniforms) {
           if (rausch(gl_FragCoord.xy + 31.0) > smoothstep(0.99027, 0.99756, k)) discard;
         }`);
   };
-  mat.customProgramCacheKey = () => 'ki-gelaende-10';
+  mat.customProgramCacheKey = () => 'ki-gelaende-15';
 }
 
 /**
@@ -377,12 +415,13 @@ export function gelaendeBauen(img, t, k, p, schattenStaerke, aufloesung = 300, o
   const foto = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, side: THREE.DoubleSide });
   poolShader(foto, uniforms);
   const vorn = new THREE.Mesh(geo, foto); vorn.name = 'KI_Gelaende'; vorn.renderOrder = -1;
-  const vorhangMat = foto.clone(); poolShader(vorhangMat, fotoUniforms(gemeinsam, nr, { vorhang: true }));
+  const vorhangMat = foto.clone(); poolShader(vorhangMat, fotoUniforms(gemeinsam, nr, { vorhang: true, art: 1 }));
   const vorhang = new THREE.Mesh(geo.userData.vorhang, vorhangMat); vorhang.name = 'KI_Vorhang'; vorhang.renderOrder = -1;
   const schatten = new THREE.ShadowMaterial({ opacity: schattenStaerke, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-  poolShader(schatten, uniforms);
+  poolShader(schatten, fotoUniforms(gemeinsam, nr, { art: 3 }));
   const schattenMesh = new THREE.Mesh(geo, schatten); schattenMesh.receiveShadow = true; schattenMesh.name = 'KI_Gelaende_Schatten';
   gruppe.add(vorn, vorhang, schattenMesh);
+  const tiefTex = tiefenTextur(t, k, p, seitenverh); texturen.push(tiefTex); gemeinsam.uTief.value[nr] = tiefTex;
 
   // Hintergrundebene: Vordergrund weggenommen, Foto dort aufgefüllt, etwas weiter hinten
   if (opts.hintergrund !== false) {
@@ -390,7 +429,7 @@ export function gelaendeBauen(img, t, k, p, schattenStaerke, aufloesung = 300, o
     // Textur: von der KI ergänztes Bild (opts.fuellBild, wenn schon berechnet), sonst einfach von außen nach innen verwischt
     const hgTex = new THREE.CanvasTexture(opts.fuellBild ?? fotoAuffuellen(img, t)); hgTex.colorSpace = THREE.SRGBColorSpace; texturen.push(hgTex);
     const hgMat = new THREE.MeshBasicMaterial({ map: hgTex, toneMapped: false, side: THREE.DoubleSide });
-    poolShader(hgMat, fotoUniforms(gemeinsam, nr));
+    poolShader(hgMat, fotoUniforms(gemeinsam, nr, { art: 2 }));
     const hinten = new THREE.Mesh(gitter(hg, k, p, Math.round(nx / 2), Math.round(ny / 2), uVon, uBis, false, 1.02, 0.15), hgMat);
     hinten.name = 'KI_Hintergrund'; hinten.renderOrder = -1.2;
     gruppe.add(hinten);
@@ -398,6 +437,24 @@ export function gelaendeBauen(img, t, k, p, schattenStaerke, aufloesung = 300, o
   gruppe.rotation.y = THREE.MathUtils.degToRad(-(opts.yaw ?? 0)); // Foto in seine Blickrichtung drehen
   if (opts.pos) gruppe.position.set(opts.pos.x, 0, opts.pos.z);   // und an seinen Aufnahmestandort setzen
   return { gruppe, uniforms: gemeinsam, texturen };
+}
+
+/**
+ * Tiefe des Fotos als kleine Textur (planare Tiefe in m, Zeile 0 = unten wie die Bildkoordinaten im Shader).
+ * Damit prüft der Shader, ob ein Punkt für dieses Foto verdeckt ist (Lücken mit anderen Fotos füllen).
+ */
+function tiefenTextur(t, k, p, seitenverh) {
+  const W = 192, H = Math.max(8, Math.round(W / seitenverh)), roh = new Float32Array(W * H), d = new Float32Array(W * H);
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) roh[r * W + c] = tiefeBei(t, k, p, (c + 0.5) / W, 1 - (r + 0.5) / H);
+  // vorsichtig: größte Tiefe der Nachbarschaft – an dünnen Ästen gilt der Hintergrund dahinter als „von A gesehen“
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+    let m = 0;
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) m = Math.max(m, roh[Math.min(H - 1, Math.max(0, r + dr)) * W + Math.min(W - 1, Math.max(0, c + dc))]);
+    d[r * W + c] = m;
+  }
+  const tex = new THREE.DataTexture(d, W, H, THREE.RedFormat, THREE.FloatType);
+  tex.minFilter = tex.magFilter = THREE.NearestFilter; tex.needsUpdate = true;
+  return tex;
 }
 
 /** Überträgt Lage und Größe des Pools in die Gelände-Shader. */

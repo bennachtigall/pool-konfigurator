@@ -28,6 +28,9 @@ Bitte jeden Punkt abhaken. Wenn etwas nicht stimmt: Nummer + kurze Beschreibung 
 - [ ] **Schnell** wählen, 2–4 Gartenfotos laden: Zeit bis „3D-Garten … erstellt (Schnell-Modus)“: ______ Sekunden
 - [ ] Danach unter „Garten & Ansicht“ „Genau berechnen“ drücken: Zeit bis „Genau berechnet“: ______ Minuten
 - [ ] Kamerahöhe steht jetzt standardmäßig auf 1,35 m (Brusthöhe)
+- [ ] Schnell-Modus mit Fotos **ohne** GPS: Meldung „bitte Standort und Blickrichtung im Lageplan einstellen“ (keine falsche Verknüpfung mehr)
+- [ ] Schnell-Modus mit Handyfotos **mit** GPS: Meldung „Lage aus GPS und Kompass“, Fotos im Lageplan an plausiblen Stellen
+- [ ] Während „Genau“ rechnet, „Neu beginnen“ mit anderen Fotos: Die neuen Fotos werden richtig eingeordnet (nicht mit den Lagen der alten)
 - [ ] App neu starten, **Genau** wählen, dieselben Fotos laden, **Zeit stoppen** bis „3D-Garten aus … erstellt“: ______ Minuten
 - [ ] Während es rechnet, in ein anderes Programm wechseln und nach 2 Minuten zurück: Ist es spürbar weitergekommen (nicht hängen geblieben)?
 - [ ] Task-Manager offen lassen, höchsten Speicherbedarf der App notieren: ______ GB
@@ -38,6 +41,8 @@ Bitte jeden Punkt abhaken. Wenn etwas nicht stimmt: Nummer + kurze Beschreibung 
   Liegt der Pool überall an derselben Stelle neben dem Gegenstand (auf etwa 1 m genau)?
 - [ ] Ein Foto, das auf eine Hauswand oder Hecke zeigt (ohne Horizont): Liegt der Pool dort richtig auf dem Boden und nicht zu weit weg?
 - [ ] Ein schräg gehaltenes Foto: Steht der Pool darin trotzdem gerade zum Garten?
+- [ ] **Genau-Modus, Kamera bewegen:** In einer Fotoansicht die Ansicht mit der Maus etwas zur Seite ziehen.
+  Hinter Büschen und Bäumen erscheinen echte Bildteile aus den anderen Fotos statt verschmierter Streifen? Läuft es dabei flüssig?
 
 ## 5. Lageplan
 - [ ] Richtung eines Fotos am Griff ziehen
