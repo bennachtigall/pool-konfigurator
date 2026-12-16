@@ -30,6 +30,7 @@ raumModellDa().then((da) => {
   wahl.querySelectorAll('[data-modus]').forEach((k) => k.addEventListener('click', () => { kiGenau = k.dataset.modus === 'genau'; wahl.hidden = true; zeichnePanel(); }));
   wahl.querySelector('[data-modus="schnell"]').focus();
   wahl.addEventListener('keydown', (e) => { if (e.key === 'Escape') wahl.querySelector('[data-modus="schnell"]').click(); });
+  $('modus-projekt').addEventListener('click', () => $('projekt-datei').click()); // Modus kommt dann aus dem Projekt
 });
 import { GARTEN_STANDARD, RICHTUNGEN, bilderHinzu, bildEntfernen, bildRichtung, gartenBilder, gartenUmgebung, gartenBoden, panoramaBauen } from './garten3d.js';
 import { GroundedSkybox } from './lib/GroundedSkybox.js';
@@ -39,6 +40,8 @@ import { baueUmrandung, steinMasse, baueWpc } from './umrandung.js';
 import { baueUeberdachung, waehleGroesse } from './ueberdachung.js';
 import { baueAbdeckung, saftyGroesse } from './abdeckung.js';
 import { speichereDatei, dateiname, exportiereGLB, konfigAlsText, konfigLesen } from './export.js';
+import { projektSchreiben, projektLesen, istProjekt, projektDateiname } from './projekt.js';
+import { VERSION } from './version.js';
 import { umrandungStatus, ueberdachungStatus, abdeckungStatus, ausfuehrungStatus, ledListe, skimmerStatus, skimmerListe } from './regeln.js';
 
 const DATEN_URL = '../daten/poolmaris-konfiguration.json';
@@ -151,10 +154,13 @@ let qualitaet = 'hoch';
 /** Himmel/Studio/Foto, Spiegelungen und Lichtstärke je nach Umgebung und Qualität. */
 let gartenKuppel = null, gartenEnv = null;
 
-// ---------- KI-Garten: Zustand außerhalb der Konfiguration (Fotos und Tiefe werden nie gespeichert) ----------
+// ---------- KI-Garten: Zustand außerhalb der Konfiguration (Fotos und Tiefe nur in der Projektdatei, siehe projekt.js) ----------
 // Mehrere Fotos vom selben Standpunkt in verschiedene Richtungen ergeben zusammen ein Rundum-Gelände.
 // Foto 1 ist das Hauptfoto (Startansicht); jedes weitere hat eine Blickrichtung (yaw, Grad, + = rechts).
 const ki = { bilder: [], schluessel: '', env: null, tex: null, envSchluessel: '', gelaende: [], uniforms: null, messen: null };
+// Ladevorgang-Nummer: Jedes neue Laden (Fotos, weitere Fotos, Projekt) zählt hoch. Ein älterer, noch laufender Vorgang
+// erkennt daran, dass er überholt ist, und hört still auf – er ersetzt weder die neuen Fotos noch deren Meldung.
+let kiLadeNr = 0;
 const kiH = () => ki.bilder[0];
 const kiAktiv = () => zustand.umgebung === 'ki' && !!kiH()?.tiefe;
 const kiBildwinkel = (b) => b.exif?.f35 ? bildwinkelAusF35(b.exif.f35, b.bild.naturalWidth, b.bild.naturalHeight) : zustand.ki.bildwinkel;
@@ -748,10 +754,10 @@ const zustand = {
   ueberdachung: '', ueProfil: '', ueSchiene: 'links', ueOeffnung: 0, abOeffnung: 0, // Öffnungsgrade 0 (zu) bis 1 (offen)
   abdeckung: '', ab: {},
   umgebung: 'rasen', // 'rasen' (Garten), 'frei' (freies 3D-Modell ohne Rasen) oder 'foto' (Kundengarten-Foto)
-  ki: { ...KI_STANDARD, freiUmschauen: false }, // KI-Garten: Kamera, Maßstab, Lage des Pools, Licht (Foto und Tiefe werden nicht gespeichert)
+  ki: { ...KI_STANDARD, freiUmschauen: false }, // KI-Garten: Kamera, Maßstab, Lage des Pools, Licht (Fotos und Tiefe nicht in der Konfiguration – nur in der Projektdatei)
   garten: { ...GARTEN_STANDARD }, // Kundengarten 3D: Projektion der Fotos, Boden, Sonne (die Fotos selbst werden nicht gespeichert)
   foto: { ...FOTO_STANDARD }, // Kamera, Lage des Pools und Sonne im Foto (das Foto selbst wird nicht gespeichert)
-  projekt: '', // optionaler Projektname für die Zusammenfassung (bleibt lokal)
+  projekt: '', // Kunde/Projekt (Name oder Kundennummer): Dateiname der Projektdatei und Kopf der Zusammenfassung (bleibt lokal)
 };
 let meldung = '';
 let leiterAus = false; // Leiter wird ausgeblendet, weil sie durch Überdachung/Abdeckung ragen würde
@@ -1218,17 +1224,19 @@ function zeichnePanel() {
   const projekt = el('input', { type: 'text', id: 'projekt', maxLength: 80, value: zustand.projekt, placeholder: 'z. B. Familie Muster' });
   projekt.addEventListener('input', () => { zustand.projekt = projekt.value; });
   const knopf = (text, fn) => { const b = el('button', { type: 'button', className: 'knopf', textContent: text }); b.addEventListener('click', fn); return b; };
-  const datei = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
-  datei.addEventListener('change', async () => { if (datei.files[0]) await konfigurationLaden(datei.files[0]); datei.value = ''; });
   root.append(abschnitt(['Ergebnis festhalten', 'Drucken · Bild · 3D-Datei · Speichern'],
-    el('label', { htmlFor: 'projekt', textContent: 'Projektname (optional, nur für die Zusammenfassung)' }), projekt,
+    el('label', { htmlFor: 'projekt', textContent: 'Kunde / Projekt (Name oder Kundennummer – für Dateiname und Zusammenfassung)' }), projekt,
     el('div', { className: 'knoepfe' },
       knopf('Zusammenfassung drucken / als PDF', zusammenfassungDrucken),
       knopf('Screenshot speichern (PNG)', screenshotSpeichern),
       knopf('3D-Modell exportieren (GLB)', glbSpeichern),
-      knopf('Konfiguration speichern', konfigurationSpeichern),
-      knopf('Konfiguration laden …', () => datei.click()), datei),
-    hinweis('Alles bleibt auf diesem Rechner: Die Dateien werden direkt heruntergeladen, nichts wird hochgeladen.')));
+      knopf(ki.bilder.length ? 'Projekt speichern (mit Gartenfotos)' : 'Projekt speichern', projektSpeichern),
+      knopf('Projekt öffnen …', () => $('projekt-datei').click()),
+      knopf('Nur Konfiguration speichern (ohne Fotos)', konfigurationSpeichern)),
+    hinweis('Alles bleibt auf diesem Rechner: Die Dateien werden direkt gespeichert, nichts wird hochgeladen. '
+      + 'Die Projektdatei enthält Konfiguration, Gartenfotos und alles Berechnete – beim Öffnen muss nichts neu gerechnet werden. '
+      + 'Weil darin Fotos des Kunden (und ggf. der GPS-Standort) stecken: nur auf Firmenrechnern ablegen und löschen, wenn sie nicht mehr gebraucht wird.'),
+    el('p', { className: 'version', textContent: `poolmaris Pool-Konfigurator · Version ${VERSION}` })));
 
   panel.scrollTop = scroll;
 }
@@ -1594,12 +1602,15 @@ function kiModusTeil(knopf) {
   if (kiGenau) return hinweis('Genau-Modus: Fotos werden mit dem Raum-Modell eingeordnet, verdeckte Bereiche mit KI ergänzt (einige Minuten).');
   const genau = knopf('Genau berechnen (einige Minuten)', async () => {
     kiGenau = true; genau.disabled = true; zeichnePanel();
+    const nr = kiLadeNr, ueberholt = () => nr !== kiLadeNr; // während der Rechnung andere Fotos/Projekt geladen: nichts mehr melden
     try {
       const auto = ki.bilder.length > 1 ? await kiVerknuepfen(false, true) : 0;
+      if (ueberholt()) return;
       zeigeMeldung((auto ? `${auto} Foto(s) mit dem Raum-Modell eingeordnet. ` : '') + 'Verdeckte Bereiche werden jetzt noch mit KI ergänzt …');
       const gefuellt = await kiVerdecktesFuellen();
+      if (ueberholt()) return;
       zeigeMeldung('Genau berechnet' + (auto ? `: ${auto} Foto(s) räumlich eingeordnet` : '') + (gefuellt ? ', verdeckte Bereiche mit KI ergänzt' : '') + '.');
-    } catch (err) { console.error(err); zeigeMeldung('Die genaue Berechnung ist fehlgeschlagen: ' + (err.message || err)); }
+    } catch (err) { if (ueberholt()) return; console.error(err); zeigeMeldung('Die genaue Berechnung ist fehlgeschlagen: ' + (err.message || err)); }
     zeichnePanel();
   });
   return el('div', {}, hinweis('Schnell-Modus: Lage der Fotos grob (GPS/Kompass oder gemeinsame Merkmale), verdeckte Bereiche einfach gefüllt.'), el('div', { className: 'knoepfe' }, genau));
@@ -1687,7 +1698,7 @@ function kiBedienung() {
 async function kiFotoVerarbeiten(d, nummer) {
   if (!d.type.startsWith('image/') && !istHeic(d)) throw new Error(`„${d.name}“ ist kein Bild.`);
   const roh = URL.createObjectURL(d);
-  let url = roh;
+  let url = roh, klein = null; // klein: verkleinerte Fassung sehr großer Fotos
   try {
     let img = await new Promise((ok, f) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => f(new Error(istHeic(d)
       ? `„${d.name}“ ist ein HEIC-Foto (iPhone). ${/Electron/.test(navigator.userAgent) ? 'Die App kann HEIC nicht öffnen – bitte' : 'Dieser Browser kann HEIC nicht öffnen – bitte Safari verwenden oder'} die Fotos als JPG speichern (iPhone: Einstellungen › Kamera › Formate › „Maximale Kompatibilität“).`
@@ -1697,7 +1708,8 @@ async function kiFotoVerarbeiten(d, nummer) {
       const f = max / Math.max(img.naturalWidth, img.naturalHeight), c = document.createElement('canvas');
       c.width = Math.round(img.naturalWidth * f); c.height = Math.round(img.naturalHeight * f);
       const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, c.width, c.height);
-      url = URL.createObjectURL(await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.92)));
+      klein = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.92));
+      url = URL.createObjectURL(klein);
       URL.revokeObjectURL(roh);
       img = await new Promise((ok, f2) => { const i = new Image(); i.onload = () => ok(i); i.onerror = f2; i.src = url; });
     }
@@ -1705,15 +1717,19 @@ async function kiFotoVerarbeiten(d, nummer) {
     zeigeMeldung(`Foto ${nummer}: Die KI berechnet die Tiefe (lokal, einige Sekunden) …`);
     const rohTiefe = await tiefeSchaetzen(img, (t) => zeigeMeldung(`Foto ${nummer}: ${t}`));
     const tiefe = { ...tiefeVerfeinern(rohTiefe, img), ms: rohTiefe.ms };
-    return { bild: img, url, name: d.name, exif, tiefe, yaw: 0, pos: { x: 0, z: 0 }, kippung: 0, kalib: null };
+    return { bild: img, url, datei: klein ?? d, name: d.name, exif, tiefe, yaw: 0, pos: { x: 0, z: 0 }, kippung: 0, kalib: null };
   } catch (err) { URL.revokeObjectURL(url); throw err; }
 }
 $('ki-datei').addEventListener('change', async (e) => { // neu beginnen: erstes Foto = Hauptfoto, weitere ausgewählte Fotos folgen
   const dateien = [...e.target.files].slice(0, 4); e.target.value = '';
   if (!dateien.length) return;
+  const nr = ++kiLadeNr, ueberholt = () => nr !== kiLadeNr;
   try {
     const neu = [];
-    for (let i = 0; i < dateien.length; i++) neu.push(await kiFotoVerarbeiten(dateien[i], i + 1));
+    for (let i = 0; i < dateien.length; i++) {
+      neu.push(await kiFotoVerarbeiten(dateien[i], i + 1));
+      if (ueberholt()) { neu.forEach((b) => URL.revokeObjectURL(b.url)); return; } // inzwischen anderes geladen
+    }
     ki.bilder.forEach((b) => URL.revokeObjectURL(b.url));
     neu.forEach((b, i) => { b.yaw = [0, 90, -90, 180][i]; });
     raumAbbrechen(); // eine noch laufende Rechnung für die alten Fotos wird nicht mehr gebraucht
@@ -1724,18 +1740,23 @@ $('ki-datei').addEventListener('change', async (e) => { // neu beginnen: erstes 
     // Automatisch eingeordnet wird nur mit dem Raum-Modell (Genau). Die schnelle Grundriss-Verknüpfung lag im Test ohne
     // GPS bei beiden Testgärten völlig falsch und hat mit GPS die Standorte verschlechtert – sie läuft nur noch auf Knopfdruck.
     const auto = neu.length > 1 && kiGenau ? await kiVerknuepfen(false) : 0;
+    if (ueberholt()) return;
     const text = `3D-Garten aus ${neu.length} Foto(s) erstellt${neu[0].exif?.f35 ? ', Bildwinkel aus den Fotodaten' : ''}${neu.length > 1 ? (auto ? `, ${auto} Foto(s) automatisch verknüpft` : kiGenau && ki.raumRichtung ? `, Richtung von ${ki.raumRichtung} Foto(s) räumlich eingeordnet – ${ausGps ? 'Standorte aus GPS' : 'Standorte nur grob, bitte im Lageplan prüfen'}` : ausGps ? ', Lage aus GPS und Kompass' : ' – bitte Standort und Blickrichtung im Lageplan einstellen') : ''}`;
     if (!kiMitFuellen()) { zeigeMeldung(text + ' (Schnell-Modus). Genauer: unter „Garten & Ansicht“ „Genau berechnen“.'); return; }
     zeigeMeldung(text + '. Verdeckte Bereiche werden jetzt noch mit KI ergänzt …');
     const gefuellt = await kiVerdecktesFuellen();
+    if (ueberholt()) return;
     zeigeMeldung(text + (gefuellt ? ', verdeckte Bereiche mit KI ergänzt' : '') + '. Für exakten Maßstab: „Maßstab nachmessen“.');
-  } catch (err) { console.error(err); zeigeMeldung('Die KI-Berechnung ist fehlgeschlagen: ' + (err.message || err)); }
+  } catch (err) { if (ueberholt()) return; console.error(err); zeigeMeldung('Die KI-Berechnung ist fehlgeschlagen: ' + (err.message || err)); }
 });
 $('ki-datei-weitere').addEventListener('change', async (e) => { // weiteres Foto vom selben Standpunkt hinzufügen
   const dateien = [...e.target.files].slice(0, 4 - ki.bilder.length); e.target.value = '';
+  if (!dateien.length) return;
+  const nr = kiLadeNr, ueberholt = () => nr !== kiLadeNr; // Hinzufügen überholt nichts, wird aber von neuem Laden überholt
   try {
     for (const d of dateien) {
       const b = await kiFotoVerarbeiten(d, ki.bilder.length + 1);
+      if (ueberholt()) { URL.revokeObjectURL(b.url); return; }
       const belegt = ki.bilder.map((x) => x.yaw);
       b.yaw = [90, -90, 180, 45, -45].find((w) => !belegt.includes(w)) ?? 0;
       raumAbbrechen(); ki.bilder.push(b);
@@ -1743,10 +1764,12 @@ $('ki-datei-weitere').addEventListener('change', async (e) => { // weiteres Foto
     kiLageAusFotodaten(true); // schon eingeordnete Fotos bleiben (Anker für das neue)
     ki.schluessel = ''; neuBauen(); kiFotoansicht(ki.bilder.length - 1);
     const auto = kiGenau ? await kiVerknuepfen(false) : 0; // schnelle Verknüpfung nur auf Knopfdruck (siehe oben)
+    if (ueberholt()) return;
     if (kiMitFuellen()) await kiVerdecktesFuellen();
+    if (ueberholt()) return;
     zeigeMeldung(auto ? `Foto hinzugefügt und automatisch mit den anderen verknüpft (${auto} Foto(s) angelegt). Im Lageplan bei Bedarf nachschieben.`
       : ki.bilder.every((b) => b.exif?.lat !== undefined) ? 'Foto hinzugefügt, Lage aus GPS und Kompass. Im Lageplan bei Bedarf nachschieben.' : 'Foto hinzugefügt. Im Lageplan Standort und Blickrichtung einstellen.');
-  } catch (err) { console.error(err); zeigeMeldung('Die KI-Berechnung ist fehlgeschlagen: ' + (err.message || err)); }
+  } catch (err) { if (ueberholt()) return; console.error(err); zeigeMeldung('Die KI-Berechnung ist fehlgeschlagen: ' + (err.message || err)); }
 });
 
 /** Bedienelemente der gewählten Abdeckung (aus der JSON-Datei). */
@@ -1819,6 +1842,46 @@ function konfigurationSpeichern() {
   speichereDatei(dateiname(zustand.poolId, 'json'), new Blob([konfigAlsText(zustand, daten)], { type: 'application/json' }));
   zeigeMeldung('Konfiguration gespeichert (Ordner „Downloads“).');
 }
+/** Kundenprojekt speichern: Konfiguration + Gartenfotos + alles Berechnete (Tiefe, ergänzte Bereiche, Lage). */
+async function projektSpeichern() {
+  if (ki.verknuepfung || ki.fuellen) { zeigeMeldung('Die Berechnung läuft noch – bitte speichern, wenn sie fertig ist.'); return; }
+  try {
+    zeigeMeldung('Projekt wird gespeichert …');
+    const blob = await projektSchreiben({ kunde: zustand.projekt.trim(), konfiguration: JSON.parse(konfigAlsText(zustand, daten)),
+      genau: kiGenau, raumRichtung: ki.raumRichtung, fotos: ki.bilder });
+    speichereDatei(projektDateiname(zustand.projekt), blob);
+    zeigeMeldung(`Projekt gespeichert (${komma((blob.size / 1e6).toFixed(1))} MB${ki.bilder.length ? `, ${ki.bilder.length} Gartenfoto(s) samt Berechnung` : ''}).`
+      + (ki.bilder.length ? ' Die Datei enthält Fotos des Kunden – nur auf Firmenrechnern ablegen.' : ''));
+  } catch (err) { console.error(err); zeigeMeldung('Das Projekt konnte nicht gespeichert werden: ' + (err.message || err)); }
+}
+/** Projektdatei (.poolmaris) oder Konfiguration (.json) öffnen – erkannt am Inhalt, nicht am Namen. */
+async function projektOeffnen(datei) {
+  const alsProjekt = /\.poolmaris$/i.test(datei.name) || (await istProjekt(datei).catch(() => false));
+  if (!alsProjekt) { $('modus-wahl').hidden = true; await konfigurationLaden(datei); return; }
+  const nr = ++kiLadeNr;
+  let p, neu;
+  try { // Datei vollständig prüfen, bevor die laufende Ansicht geändert wird; Fehler hier sind erwartete Fälle (Meldung genügt)
+    zeigeMeldung(`„${datei.name}“ wird geöffnet …`);
+    p = await projektLesen(datei);
+    try { neu = konfigLesen(JSON.stringify(p.konfiguration), daten, zustand); } catch (err) { p.fotos.forEach((b) => URL.revokeObjectURL(b.url)); throw Object.assign(err, { nutzer: true }); }
+  } catch (err) { if (nr !== kiLadeNr) return; if (!err.nutzer) console.error(err); zeigeMeldung(err.message || String(err)); return; }
+  if (nr !== kiLadeNr) { p.fotos.forEach((b) => URL.revokeObjectURL(b.url)); return; } // währenddessen anderes geladen
+  try {
+    raumAbbrechen();                                           // eine laufende Rechnung für die bisherigen Fotos wird nicht mehr gebraucht
+    ki.bilder.forEach((b) => URL.revokeObjectURL(b.url));
+    ki.bilder = p.fotos; ki.raumRichtung = p.raumRichtung;
+    ki.schluessel = ''; ki.envSchluessel = ''; ki.messen = null; messAnzeigen(); kiFotoIndex = 0;
+    kiGenau = kiRaumDa && p.genau;                             // wie gespeichert (ohne Raum-Modell, z. B. Web-Version: schnell)
+    $('modus-wahl').hidden = true;
+    Object.assign(zustand, neu, { projekt: p.kunde || neu.projekt });
+    neuBauen(true);
+    if (kiAktiv()) kiFotoansicht(0);
+    const wann = Date.parse(p.gespeichert) ? new Date(p.gespeichert).toLocaleDateString('de-DE') : '';
+    zeigeMeldung(`Projekt${p.kunde ? ` „${p.kunde}“` : ''} geöffnet${wann ? ` (gespeichert am ${wann})` : ''}`
+      + (p.fotos.length ? ` – Garten aus ${p.fotos.length} Foto(s), ohne neue Berechnung.` : '.') + (meldungKorrektur ? ' ' + meldungKorrektur : ''));
+  } catch (err) { console.error(err); zeigeMeldung(err.message || String(err)); }
+}
+$('projekt-datei').addEventListener('change', async (e) => { const d = e.target.files[0]; e.target.value = ''; if (d) await projektOeffnen(d); });
 async function konfigurationLaden(datei) {
   try {
     const neu = konfigLesen(await datei.text(), daten, zustand);

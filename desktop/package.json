@@ -1,7 +1,7 @@
 {
   "name": "poolmaris-pool-konfigurator",
   "productName": "poolmaris Pool-Konfigurator",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "3D-Pool-Konfigurator von poolmaris (lokal, ohne Internet)",
   "author": "poolmaris",
   "private": true,

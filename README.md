@@ -2,6 +2,8 @@
 
 Konfiguriert zusammen mit Kunden einen Pool und zeigt ihn live in 3D. Läuft komplett lokal im Browser, ohne Verbindung nach außen und ohne Preise.
 
+Versionen und Änderungen (Patch Notes): [`VERSIONEN.md`](VERSIONEN.md) – aktuell Version 1.1.0.
+
 ## Starten
 
 Doppelklick auf `start.command`. Das öffnet `http://localhost:8765/app/` im Browser.

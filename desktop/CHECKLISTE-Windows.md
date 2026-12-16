@@ -1,8 +1,8 @@
 # Checkliste: Pool-Konfigurator auf Windows testen
 
-Installer: `desktop/dist/poolmaris-Pool-Konfigurator-Setup-1.0.0.exe` (ca. 410 MB, Stand 16.12.2026)
-Vorherige Version zum Vergleich: `desktop/dist/poolmaris-Pool-Konfigurator-Setup-1.0.0-VORHER-2026-12-16.exe` (1 Rechenkern; Git-Markierung `vorher-2026-12-16`).
-Beide installieren sich an dieselbe Stelle – zum Vergleich die eine testen, dann die andere darüber installieren.
+Installer: `desktop/dist/poolmaris-Pool-Konfigurator-Setup-1.1.0.exe` (Version 1.1.0, ca. 410 MB, Stand 16.12.2026)
+Vorherige Version zum Vergleich: `desktop/dist/poolmaris-Pool-Konfigurator-Setup-1.0.0.exe` (Version 1.0.0: 1 Rechenkern, noch ohne Kundenprojekte; Git-Markierung `v1.0.0`).
+Beide installieren sich an dieselbe Stelle – zum Vergleich die eine testen, dann die andere darüber installieren. Was sich geändert hat: `VERSIONEN.md`.
 
 Bitte jeden Punkt abhaken. Wenn etwas nicht stimmt: Nummer + kurze Beschreibung oder Screenshot in den Chat.
 
@@ -10,6 +10,7 @@ Bitte jeden Punkt abhaken. Wenn etwas nicht stimmt: Nummer + kurze Beschreibung 
 - [ ] Installer auf den Windows-Rechner kopieren (USB-Stick oder Firmen-Laufwerk) und starten
 - [ ] Warnung „Unbekannter Herausgeber" erscheint → „Weitere Informationen" → „Trotzdem ausführen"
 - [ ] Installation läuft durch, Desktop-Symbol ist da
+- [ ] Unter „Ergebnis festhalten“ steht ganz unten „Version 1.1.0“
 - [ ] App startet über das Desktop-Symbol, Konfigurator ist sichtbar
 
 ## 2. Konfigurator
@@ -37,6 +38,14 @@ Bitte jeden Punkt abhaken. Wenn etwas nicht stimmt: Nummer + kurze Beschreibung 
 - [ ] Ein iPhone-Foto im HEIC-Format laden: verständliche Meldung „als JPG speichern“ (kein Hinweis auf Safari)
 - [ ] Mit KI-Garten: Screenshot, 3D-Modell (GLB), Konfiguration speichern und Zusammenfassung drucken – öffnet sich jeweils der Speichern-/Drucken-Dialog?
 - [ ] Gespeicherte Konfiguration wieder laden, während die Gartenfotos geladen sind: Pool und Garten passen weiter zusammen
+
+### Kundenprojekt speichern und öffnen (neu)
+- [ ] Unter „Ergebnis festhalten“ einen Kunden eintragen (z. B. Kundennummer), „Projekt speichern (mit Gartenfotos)“: Speichern-Dialog öffnet sich, Dateiname „<Kunde>-<Datum>.poolmaris“, Größe ca. 10–25 MB: ______ MB
+- [ ] App schließen und neu starten → auf dem Startbildschirm „Gespeichertes Kundenprojekt öffnen …“ → Garten und Pool erscheinen wie gespeichert, ohne Rechnen. Dauer: ______ s
+- [ ] Gleiche Ansichten wie vor dem Speichern (Hauptfoto, Ansicht 2–4, Lageplan)
+- [ ] Projektdatei auf einen anderen Rechner/USB-Stick kopieren und dort öffnen
+- [ ] Eine beliebige andere Datei (z. B. ein Foto) über „Projekt öffnen …“ wählen: verständliche Meldung, die laufende Ansicht bleibt
+- [ ] **Zurück zur Vorversion:** Installer 1.0.0 über 1.1.0 installieren → App startet (1.0.0 zeigt noch keine Versionsnummer). Danach 1.1.0 wieder darüber installieren → gespeichertes Projekt geht weiterhin auf
 - [ ] App neu starten, **Genau** wählen, dieselben Fotos laden, **Zeit stoppen** bis „3D-Garten aus … erstellt“: ______ Minuten
 - [ ] Während es rechnet, in ein anderes Programm wechseln und nach 2 Minuten zurück: Ist es spürbar weitergekommen (nicht hängen geblieben)?
 - [ ] Task-Manager offen lassen, höchsten Speicherbedarf der App notieren: ______ GB

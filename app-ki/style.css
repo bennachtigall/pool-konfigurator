@@ -35,6 +35,7 @@ select {
   background: #fff;
 }
 .hinweis { margin: 8px 0 0; font-size: 12.5px; line-height: 1.4; color: #5a6b77; }
+.version { margin: 14px 0 0; font-size: 11.5px; color: #8a99a4; }
 .farben { display: flex; gap: 10px; flex-wrap: wrap; }
 .farben button {
   width: 64px; height: 64px;
@@ -181,6 +182,8 @@ details.unterbereich > .inhalt { padding: 0 12px 12px; }
 .modus-karte h2 { margin: 0 0 14px; font-size: 18px; text-transform: none; letter-spacing: 0; }
 .modus-knopf { display: block; width: 100%; margin: 0 0 10px; padding: 14px 16px; text-align: left; font-size: 15px; color: #fff; background: var(--blau); border: 0; border-radius: 8px; cursor: pointer; }
 .modus-knopf:hover, .modus-knopf:focus-visible { background: var(--blau-dunkel); }
+.modus-knopf.hell { margin: 16px 0 0; color: var(--blau-dunkel); background: #eef4fa; border: 1px solid #c9dbeb; }
+.modus-knopf.hell:hover, .modus-knopf.hell:focus-visible { background: #dde9f5; }
 .modus-knopf b { display: block; font-size: 17px; margin-bottom: 4px; }
 .modus-knopf span { font-size: 13px; opacity: .92; }
 .modus-karte p { margin: 6px 0 0; font-size: 13px; color: #555; }

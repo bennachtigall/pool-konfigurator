@@ -9,6 +9,9 @@ node_modules/
 # Anhänge aus E-Mails (können Preise enthalten) – NICHT ins Repository
 anhang/
 
+# Kundenprojekte (enthalten Gartenfotos von Kunden) – NIE ins Repository
+*.poolmaris
+
 # Große Test-Modelle (über 100 MB, GitHub lehnt sie ab)
 app-ki/modelle/da3-*
 
