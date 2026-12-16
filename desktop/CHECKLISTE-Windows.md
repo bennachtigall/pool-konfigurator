@@ -1,6 +1,8 @@
 # Checkliste: Pool-Konfigurator auf Windows testen
 
 Installer: `desktop/dist/poolmaris-Pool-Konfigurator-Setup-1.0.0.exe` (ca. 410 MB, Stand 16.12.2026)
+Vorherige Version zum Vergleich: `desktop/dist/poolmaris-Pool-Konfigurator-Setup-1.0.0-VORHER-2026-12-16.exe` (1 Rechenkern; Git-Markierung `vorher-2026-12-16`).
+Beide installieren sich an dieselbe Stelle – zum Vergleich die eine testen, dann die andere darüber installieren.
 
 Bitte jeden Punkt abhaken. Wenn etwas nicht stimmt: Nummer + kurze Beschreibung oder Screenshot in den Chat.
 
