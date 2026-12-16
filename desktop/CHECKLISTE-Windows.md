@@ -1,6 +1,6 @@
 # Checkliste: Pool-Konfigurator auf Windows testen
 
-Installer: `desktop/dist/poolmaris-Pool-Konfigurator-Setup-1.0.0.exe` (ca. 410 MB, Stand 15.12.2026)
+Installer: `desktop/dist/poolmaris-Pool-Konfigurator-Setup-1.0.0.exe` (ca. 410 MB, Stand 16.12.2026)
 
 Bitte jeden Punkt abhaken. Wenn etwas nicht stimmt: Nummer + kurze Beschreibung oder Screenshot in den Chat.
 
@@ -23,12 +23,21 @@ Bitte jeden Punkt abhaken. Wenn etwas nicht stimmt: Nummer + kurze Beschreibung 
 - [ ] Bei 8 × 3,5 m: WaluDeck, Roll'Top 100, 200, 300 sehen passend aus (nicht zu breit/zu lang)
 - [ ] Rund-Pool: Roll'Top, WaluDeck, Safety sind ausgegraut
 
-## 4. KI-Garten aus Fotos
-- [ ] Unter „Garten & Ansicht" 2–4 Gartenfotos laden, **Zeit stoppen** bis zur Meldung „3D-Garten aus … erstellt“: ______ Minuten
-- [ ] Während es rechnet, in ein anderes Fenster wechseln: läuft es weiter?
+## 4. KI-Garten aus Fotos (neu: Schnell/Genau, Brusthöhe, Neigung der Fotos)
+- [ ] Beim Start der App erscheint die Frage „Schnell oder Genau“
+- [ ] **Schnell** wählen, 2–4 Gartenfotos laden: Zeit bis „3D-Garten … erstellt (Schnell-Modus)“: ______ Sekunden
+- [ ] Danach unter „Garten & Ansicht“ „Genau berechnen“ drücken: Zeit bis „Genau berechnet“: ______ Minuten
+- [ ] Kamerahöhe steht jetzt standardmäßig auf 1,35 m (Brusthöhe)
+- [ ] App neu starten, **Genau** wählen, dieselben Fotos laden, **Zeit stoppen** bis „3D-Garten aus … erstellt“: ______ Minuten
+- [ ] Während es rechnet, in ein anderes Programm wechseln und nach 2 Minuten zurück: Ist es spürbar weitergekommen (nicht hängen geblieben)?
 - [ ] Task-Manager offen lassen, höchsten Speicherbedarf der App notieren: ______ GB
-- [ ] Im Lageplan steht je Foto „räumlich eingeordnet“ oder „unsicher – bitte einstellen“
-- [ ] Ansichten der Fotos durchschalten: steht der Pool überall an der gleichen Stelle im Garten?
+- [ ] Im Lageplan steht je Foto einer dieser Texte:
+  „räumlich eingeordnet“ · „Richtung räumlich eingeordnet, Standort unsicher – nur Startwert, bitte im Lageplan prüfen“ · „Raum-Modell unsicher – bitte einstellen“
+- [ ] **Bezugsgegenstand-Test:** Vor dem Fotografieren etwas Auffälliges auf den Rasen legen (z. B. Stab, Gartenschlauch).
+  Pool so verschieben, dass er im Hauptfoto genau daneben liegt. Dann alle Ansichten durchschalten:
+  Liegt der Pool überall an derselben Stelle neben dem Gegenstand (auf etwa 1 m genau)?
+- [ ] Ein Foto, das auf eine Hauswand oder Hecke zeigt (ohne Horizont): Liegt der Pool dort richtig auf dem Boden und nicht zu weit weg?
+- [ ] Ein schräg gehaltenes Foto: Steht der Pool darin trotzdem gerade zum Garten?
 
 ## 5. Lageplan
 - [ ] Richtung eines Fotos am Griff ziehen

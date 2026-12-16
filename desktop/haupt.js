@@ -16,6 +16,12 @@ const START = 'app://pool/app-ki/index.html';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
 app.commandLine.appendSwitch('disable-features', 'AutofillServerCommunication,MediaRouter,OptimizationHints,Translate');
+// Rechenleistung auch bei verdecktem Fenster: Chromium stuft sonst Fenster im Hintergrund herunter (macOS: nur noch
+// Effizienzkerne, im Test 4× langsamer; Windows: niedrigere Priorität). Die KI rechnet minutenlang – der Nutzer soll
+// währenddessen in andere Programme wechseln können.
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.setAppUserModelId('de.poolmaris.konfigurator');
 
 function fenster() {
@@ -37,7 +43,7 @@ app.whenReady().then(() => {
     let info; try { info = await fs.promises.stat(datei); } catch { return new Response('Nicht gefunden', { status: 404 }); }
     if (!info.isFile()) return new Response('Nicht gefunden', { status: 404 });
     const kopf = { 'Content-Type': ARTEN[path.extname(datei).toLowerCase()] || 'application/octet-stream', 'Content-Length': String(info.size),
-      'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp', 'Cross-Origin-Resource-Policy': 'same-origin' };
+      'Cache-Control': 'no-store', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp', 'Cross-Origin-Resource-Policy': 'same-origin' };
     if (req.method === 'HEAD') return new Response(null, { status: 200, headers: kopf });
     return new Response(Readable.toWeb(fs.createReadStream(datei)), { status: 200, headers: kopf }); // direkt von der Festplatte
   });

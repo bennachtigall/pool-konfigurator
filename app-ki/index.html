@@ -14,6 +14,15 @@
   </script>
 </head>
 <body>
+  <!-- Startbildschirm: nur in der Desktop-App (Raum-Modell vorhanden) – Wahl, wie Gartenfotos berechnet werden -->
+  <div id="modus-wahl" hidden>
+    <div class="modus-karte">
+      <h2>Wie sollen Gartenfotos berechnet werden?</h2>
+      <button type="button" class="modus-knopf" data-modus="schnell"><b>Schnell</b><span>Kunde ist da – Ergebnis in Sekunden. Lage der Fotos grob, verdeckte Bereiche einfach gefüllt.</span></button>
+      <button type="button" class="modus-knopf" data-modus="genau"><b>Genau</b><span>Mit Raum-Modell – einige Minuten. Standorte, Blickrichtungen und Neigungen aus allen Fotos gemeinsam, verdeckte Bereiche mit KI ergänzt.</span></button>
+      <p>Später jederzeit umschaltbar unter „Garten &amp; Ansicht“.</p>
+    </div>
+  </div>
   <aside id="panel">
     <h1>poolmaris<span>Pool-Konfigurator · KI-Version</span></h1>
 

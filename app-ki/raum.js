@@ -13,12 +13,22 @@
 //  – Ist noch ein Platz frei, kommt ein schon eingeordnetes Foto als Anker dazu (echte zusätzliche Ansicht);
 //    gibt es keins (nur 2 Fotos), ein Zoom des neuen Fotos – ebenfalls mit bekannter Antwort, also zweite Kontrolle.
 //  – Kopien desselben Bildes verwirren das Modell (im Test bis 75° falsch) – deshalb Zoom statt Kopie.
-//  – Der Maßstab kommt aus der schon vorhandenen Tiefe des Hauptfotos (Meter) im Vergleich zur Tiefe des Modells.
+//  – „Oben“ ist die Senkrechte der Bodenebene, die das Modell selbst rekonstruiert (Rasen/Terrasse im unteren
+//    Bildteil aller Fotos) – nicht das Mittel der Kamera-Achsen, das bei gleichen Blickrichtungen mitkippt.
+//  – Aus dieser Bodenebene kommen auch Neigung und Seitenkippung jeder Kamera. Die App übernimmt sie für die
+//    Darstellung, statt sie je Foto aus dem Horizont zu raten (bei verdecktem Horizont, z. B. vor einer Hauswand,
+//    lag diese Schätzung im Test 10° daneben – der Boden erschien dann doppelt so weit weg).
+//  – Maßstab: Kamerahöhe über dem Boden im Modell ↔ Kamerahöhe der App (Meter). Im Test mit GPS genauer als der
+//    frühere Vergleich der Tiefen. Rückfall: Tiefe des Hauptfotos (Meter) gegen Tiefe des Modells.
+//  – Standort-Prüfung: Alle Fotos werden aus Hand- bzw. Augenhöhe gemacht (etwa 1,3–1,9 m). Liefert das Modell
+//    Kamerahöhen, die stärker als um den Faktor HOEHEN_SPANNE voneinander abweichen, passt seine Geometrie nicht –
+//    der Standort gilt dann als unsicher (die Richtung kann trotzdem stimmen).
 
 const MODELL_URL = new URL('./modelle/da3-base-4view-fp16.onnx', import.meta.url).href;
 const N = 504;                                   // Bildgröße des Modells
 const ZOOM = 0.7;                                // Kontroll-Ausschnitt: 70 % der Mitte
 const PRUEF_GRENZE = 5;                          // Grad: Kontrolle weicht mehr ab → Ergebnis „unsicher“ (festgelegt, nicht angepasst)
+const HOEHEN_SPANNE = 1.5;                       // höchste/niedrigste Kamerahöhe: 1,9 m / 1,3 m ≈ 1,46 (Hand-/Augenhöhe, festgelegt)
 const MITTEL = [0.485, 0.456, 0.406], STREU = [0.229, 0.224, 0.225]; // ImageNet-Normierung des Modells
 
 let vorhanden = null, rechner = null, naechsteId = 1;
@@ -48,7 +58,7 @@ function rechnen(bilder, status) {
   return new Promise((ok, fehler) => {
     const id = naechsteId++;
     offen.set(id, { ok, fehler, status });
-    rechnerHolen().postMessage({ id, bilder }, [bilder.buffer]);
+    rechnerHolen().postMessage({ id, bilder, alle: true }, [bilder.buffer]);   // alle Tiefen: Bodenebene, Kamerahöhen
   });
 }
 
@@ -107,17 +117,79 @@ function auswerten(fenster, aus) {
   const t = (i) => [0, 1, 2].map((r) => aus.extr[i * 12 + r * 4 + 3]);
   const vor = (i) => R(i)[2];                                                            // Blickachse der Kamera in Weltlage
   const mitte = (i) => { const r = R(i), tt = t(i); return [0, 1, 2].map((k) => -(r[0][k] * tt[0] + r[1][k] * tt[1] + r[2][k] * tt[2])); };
-  // Senkrechte: Mittel der „oben“-Achsen aller Kameras – hängt nicht an der Neigung eines einzelnen Fotos
-  const oben = norm([0, 1, 2].map((k) => -fenster.reduce((a, _, i) => a + R(i)[1][k], 0)));
+  // Senkrechte: zuerst Mittel der „oben“-Achsen, dann genauer aus der Bodenebene des Modells
+  const obenKam = norm([0, 1, 2].map((k) => -fenster.reduce((a, _, i) => a + R(i)[1][k], 0)));
+  const bod = bodenEbene(fenster, aus, R, t, obenKam), oben = bod?.oben ?? obenKam;
   const v0 = norm(vor(0).map((x, k) => x - skalar(vor(0), oben) * oben[k])), rechts0 = kreuz(v0, oben), m0 = mitte(0);
+  const asin = (x) => grad(Math.asin(Math.max(-1, Math.min(1, x))));
   return fenster.map((e, i) => {
     const f = vor(i), d = mitte(i).map((x, k) => x - m0[k]);
-    return { ...e, yaw: winkel(grad(Math.atan2(skalar(f, rechts0), skalar(f, v0)))), rechts: skalar(d, rechts0), vor: skalar(d, v0), brennweite: aus.intr[i * 9] };
+    return { ...e, yaw: winkel(grad(Math.atan2(skalar(f, rechts0), skalar(f, v0)))), rechts: skalar(d, rechts0), vor: skalar(d, v0),
+      neigung: asin(skalar(f, oben)),                        // Grad, negativ = nach unten
+      roll: -asin(skalar(R(i)[0], oben)),                    // Grad, wie kalib.roll der App: positiv = Kamera rechts tiefer
+      hoehe: bod?.niveaus[i] != null ? skalar(mitte(i), oben) - bod.niveaus[i] : null, // Kamerahöhe über dem Boden vor dieser Kamera
+      brennweite: aus.intr[i * 9] };
   });
 }
 
-/** Maßstab (Meter je Modell-Einheit): Median von „Tiefe in Metern / Tiefe des Modells“ im Hauptfoto. */
-function massstab(aus, img, meterTiefe) {
+/**
+ * Bodenebene aus den Tiefen des Modells: Punkte der unteren 30 % jedes Fotos (nur sichere Bildpunkte), robust
+ * eingepasst (Ausreißer wie Büsche fallen über den Median-Abstand heraus). Ihre Senkrechte ist „oben“ – im Test auch
+ * bei einem um 10° gekippten Foto richtig (die Annahme „Fotos sind nicht gekippt“ lag dort 6° daneben).
+ * niveaus[i]: Bodenhöhe vor Kamera i (Median ihrer eigenen Bodenpunkte) – so stimmt die Kamerahöhe auch bei Gefälle.
+ * Rückgabe { oben, niveaus } oder null.
+ */
+function bodenEbene(fenster, aus, R, t, obenKam) {
+  if (!aus.tiefe || aus.tiefe.length < 4 * N * N) return null;
+  const pts = [], jeKamera = fenster.map(() => []);
+  fenster.forEach((e, i) => {
+    const k = { fx: aus.intr[i * 9], fy: aus.intr[i * 9 + 4], cx: aus.intr[i * 9 + 2], cy: aus.intr[i * 9 + 5] }, r = R(i), tt = t(i);
+    const kon = aus.konf.subarray(i * N * N, (i + 1) * N * N), kGrenze = median(Array.from({ length: 400 }, (_, j) => kon[(j * 631) % (N * N)]));
+    for (let py = Math.round(N * 0.7); py < N; py += 6) for (let px = 3; px < N; px += 6) {
+      const p = py * N + px, d = aus.tiefe[i * N * N + p];
+      if (!(d > 0) || kon[p] < kGrenze) continue;
+      const c = [((px + 0.5 - k.cx) / k.fx) * d - tt[0], ((py + 0.5 - k.cy) / k.fy) * d - tt[1], d - tt[2]];
+      const q = [0, 1, 2].map((a) => r[0][a] * c[0] + r[1][a] * c[1] + r[2][a] * c[2]);
+      jeKamera[i].push(q); if (!e.zoom) pts.push(q);                                     // Zoom = gleiche Kamera, zählt nicht doppelt
+    }
+  });
+  if (pts.length < 150) return null;
+  let oben = obenKam, drin = pts;
+  for (let runde = 0; runde < 3; runde++) {
+    const h = pts.map((q) => skalar(q, oben)), med = median(h), streu = median(h.map((x) => Math.abs(x - med))) || 1e-6;
+    drin = pts.filter((_, j) => Math.abs(h[j] - med) <= 3 * streu);
+    if (drin.length < 100) return null;
+    const n = ebenenNormale(drin); if (!n) return null;
+    oben = skalar(n, obenKam) < 0 ? n.map((x) => -x) : n;
+  }
+  if (grad(Math.acos(Math.min(1, skalar(oben, obenKam)))) > 20) return null;            // unplausibel: lieber Kamera-Achsen
+  const niveaus = jeKamera.map((l) => { if (l.length < 30) return null;
+    const h = l.map((q) => skalar(q, oben)), med = median(h), streu = median(h.map((x) => Math.abs(x - med))) || 1e-6;
+    return median(h.filter((x) => Math.abs(x - med) <= 3 * streu)); });                 // Büsche/Steine vor der Kamera fallen heraus
+  return { oben, niveaus };
+}
+/** Normale einer Punktwolke (kleinste Hauptachse der Streuung), per Potenzverfahren auf (Spur·E − C). */
+function ebenenNormale(pts) {
+  const m = [0, 1, 2].map((k) => pts.reduce((a, q) => a + q[k], 0) / pts.length), C = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const q of pts) for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) C[a][b] += (q[a] - m[a]) * (q[b] - m[b]);
+  const sp = C[0][0] + C[1][1] + C[2][2], M = C.map((z, a) => z.map((w, b) => (a === b ? sp : 0) - w));
+  let v = [0.3, 1, 0.2];
+  for (let it = 0; it < 60; it++) v = norm([0, 1, 2].map((a) => M[a][0] * v[0] + M[a][1] * v[1] + M[a][2] * v[2]));
+  return v.every(Number.isFinite) ? v : null;
+}
+const median = (q) => { const s = Float64Array.from(q).sort(); return s.length ? s[s.length >> 1] : NaN; };
+
+/**
+ * Maßstab (Meter je Modell-Einheit): Kamerahöhe der App (m) / mittlere Kamerahöhe im Modell, dazu die Spanne der
+ * Kamerahöhen (höchste/niedrigste) für die Standort-Prüfung. Rückfall ohne Bodenebene: Tiefe des Hauptfotos.
+ */
+function massstab(erg, aus, img, kameraHoehe, meterTiefe) {
+  const h = erg.filter((e) => !e.zoom && e.hoehe !== null).map((e) => e.hoehe);
+  if (h.length >= 2 && Math.min(...h) > 0) return { s: kameraHoehe / median(h), spanne: Math.max(...h) / Math.min(...h), quelle: 'hoehe' };
+  return { s: tiefenMassstab(aus, img, meterTiefe), spanne: null, quelle: 'tiefe' };
+}
+/** Rückfall: Median von „Tiefe in Metern / Tiefe des Modells“ im Hauptfoto. */
+function tiefenMassstab(aus, img, meterTiefe) {
   const a = ausschnitt(img, false), q = [];
   let kSumme = 0; for (let p = 0; p < N * N; p++) kSumme += aus.konf0[p];
   const kMittel = kSumme / (N * N);
@@ -137,12 +209,14 @@ const winkelMittel = (w) => grad(Math.atan2(w.reduce((a, x) => a + Math.sin((x *
 
 /**
  * Fotos einordnen. bilder: [{ bild: HTMLImageElement, yaw, pos }], neue: Fotonummern (> 0), die berechnet werden;
- * meterTiefe(u, v): Tiefe des Hauptfotos in Metern (für den Maßstab). fortschritt(anteil 0…1, text).
- * Rückgabe: { lagen: Map(Fotonummer → { yaw, pos: {x, z}, pruef (Grad), sicher }), dauer (s), kerne }.
+ * kameraHoehe: Kamerahöhe der App (m, Maßstab); meterTiefe(u, v): Tiefe des Hauptfotos in Metern (Rückfall-Maßstab).
+ * fortschritt(anteil 0…1, text).
+ * Rückgabe: { lagen: Map(Fotonummer → { yaw, pos: {x, z}, neigung, roll (Grad), pruef (Grad), sicher (Richtung),
+ *   standortSicher, spanne }), kamera0: { neigung, roll } | null (Hauptfoto), dauer (s), kerne }.
  */
-export async function raumEinordnen(bilder, neue, meterTiefe, fortschritt = () => {}) {
+export async function raumEinordnen(bilder, neue, kameraHoehe, meterTiefe, fortschritt = () => {}) {
   const fenster = fensterPlanen(bilder.length, neue), start = performance.now();
-  const funde = new Map();                                                                // Fotonummer → Liste von Einzelergebnissen
+  const funde = new Map(), haupt = [];                                                    // Fotonummer → Liste von Einzelergebnissen
   let kerne = 1, dauerFenster = 60;                 // erste Schätzung: ca. 1 Minute je Schritt (1 Rechenkern)
   try {
     for (let n = 0; n < fenster.length; n++) {
@@ -158,7 +232,9 @@ export async function raumEinordnen(bilder, neue, meterTiefe, fortschritt = () =
         kerne = s.kerne; t0 = performance.now(); clearInterval(uhr); uhr = setInterval(anzeigen, 1000); anzeigen();
       }).finally(() => clearInterval(uhr));
       dauerFenster = (performance.now() - t0) / 1000;                                       // Schätzung für die nächsten Schritte
-      const erg = auswerten(f, aus), s = massstab(aus, bilder[0].bild, meterTiefe);
+      const erg = auswerten(f, aus), mass = massstab(erg, aus, bilder[0].bild, kameraHoehe, meterTiefe), s = mass.s;
+      // Standort nur, wenn Maßstab da ist und die Kamerahöhen zusammenpassen (Rückfall ohne Bodenebene: nicht prüfbar)
+      const standortOk = !!s && mass.spanne !== null && mass.spanne <= HOEHEN_SPANNE;
       // Kontrollen: Zoom des Hauptfotos muss 0° ergeben, Zoom eines neuen Fotos dessen Richtung,
       // ein Anker die Richtung aus einem früheren Fenster.
       let pruef = 0;
@@ -171,19 +247,25 @@ export async function raumEinordnen(bilder, neue, meterTiefe, fortschritt = () =
       });
       erg.filter((e) => e.i > 0 && !e.zoom).forEach((e) => {
         const liste = funde.get(e.i) ?? []; funde.set(e.i, liste);
-        liste.push({ yaw: e.yaw, pos: s ? { x: e.rechts * s, z: -e.vor * s } : null, pruef });
+        liste.push({ yaw: e.yaw, pos: s ? { x: e.rechts * s, z: -e.vor * s } : null, neigung: e.neigung, roll: e.roll, pruef, standortOk, spanne: mass.spanne });
       });
+      const e0 = erg.find((e) => e.i === 0 && !e.zoom); haupt.push({ neigung: e0.neigung, roll: e0.roll, pruef });
     }
   } finally { rechnerBeenden(); }
+  const mittel = (l, k) => l.reduce((a, x) => a + x[k], 0) / l.length;
   const lagen = new Map();
   for (const i of neue) {
     const l = funde.get(i); if (!l?.length) continue;
-    const mitPos = l.filter((x) => x.pos), pruef = Math.max(...l.map((x) => x.pruef));
+    const mitPos = l.filter((x) => x.pos), pruef = Math.max(...l.map((x) => x.pruef)), sicher = pruef <= PRUEF_GRENZE;
     lagen.set(i, {
-      yaw: winkelMittel(l.map((x) => x.yaw)),
-      pos: mitPos.length ? { x: mitPos.reduce((a, x) => a + x.pos.x, 0) / mitPos.length, z: mitPos.reduce((a, x) => a + x.pos.z, 0) / mitPos.length } : { x: 0, z: 0 },
-      pruef, sicher: pruef <= PRUEF_GRENZE,
+      yaw: winkelMittel(l.map((x) => x.yaw)), neigung: mittel(l, 'neigung'), roll: mittel(l, 'roll'),
+      pos: mitPos.length ? { x: mittel(mitPos.map((x) => x.pos), 'x'), z: mittel(mitPos.map((x) => x.pos), 'z') } : { x: 0, z: 0 },
+      pruef, sicher,
+      standortSicher: sicher && mitPos.length === l.length && l.every((x) => x.standortOk),   // jedes Fenster muss passen
+      spanne: Math.max(...l.map((x) => x.spanne ?? Infinity)),
     });
   }
-  return { lagen, dauer: (performance.now() - start) / 1000, kerne };
+  const h0 = haupt.filter((x) => x.pruef <= PRUEF_GRENZE);
+  const kamera0 = h0.length ? { neigung: mittel(h0, 'neigung'), roll: mittel(h0, 'roll') } : null;
+  return { lagen, kamera0, dauer: (performance.now() - start) / 1000, kerne };
 }

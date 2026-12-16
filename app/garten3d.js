@@ -14,7 +14,7 @@ import { umrissPunkte, flaecheGeo } from './pool.js';
 import { rauTextur } from './materialien.js';
 
 export const GARTEN_STANDARD = {
-  bildwinkel: 65, horizont: 0.5, hoehe: 1.6, radius: 30, drehung: 0,
+  bildwinkel: 65, horizont: 0.5, hoehe: 1.35, radius: 30, drehung: 0,
   boden: 'rasen', bodenRadius: 9, sonneRichtung: 210, sonneHoehe: 45, helligkeit: 1,
 };
 export const RICHTUNGEN = [{ wert: 0, text: 'Vorn' }, { wert: 90, text: 'Rechts' }, { wert: 180, text: 'Hinten' }, { wert: 270, text: 'Links' }];

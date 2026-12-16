@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 
 export const KI_STANDARD = {
-  hoehe: 1.6,          // Kamerahöhe beim Fotografieren (m)
+  hoehe: 1.35,         // Kamerahöhe beim Fotografieren (m): Brusthöhe – so werden die Gartenfotos aufgenommen
   bildwinkel: 66,      // horizontaler Bildwinkel (°), typisches Handy-Hauptobjektiv im Querformat
   horizontAuto: true,  // Horizont aus der Tiefe schätzen
   horizont: 0.42,      // Horizontlinie im Bild (0 = oben, 1 = unten), wenn nicht automatisch
@@ -34,6 +34,8 @@ function perzentil(arr, p) { const a = Float32Array.from(arr).sort(); return a[M
 /**
  * Kalibriert Kamera und Maßstab.
  * Rückgabe: { neigung (rad, negativ = nach unten), tanX, tanY, dUnendlich, s (Maßstab: 1/z = s·(d − dUnendlich)), horizont (0..1) }
+ * p.neigungVorgabe / p.rollVorgabe (rad, optional): Kameralage aus dem Raum-Modell (alle Fotos gemeinsam) – ersetzt die
+ * Schätzung aus diesem einen Bild, die bei verdecktem Horizont (Hauswand, Hecke) deutlich danebenliegen kann.
  */
 export function kalibrieren(t, seitenverh, p) {
   const tanX = Math.tan(THREE.MathUtils.degToRad(p.bildwinkel / 2)), tanY = tanX / seitenverh;
@@ -68,8 +70,9 @@ export function kalibrieren(t, seitenverh, p) {
   let sicher = proben.length > alle.length * 0.12 && Math.max(...vs) - Math.min(...vs) > 0.15 && Math.max(...us) - Math.min(...us) > 0.4;
   if (!sicher) proben = alle.filter((q) => q[1] > 0.8 && q[0] > 0.2 && q[0] < 0.8);   // Notlösung: unterer Bildrand
   // Kippung aus der Ebene: tan(roll) = −γ/α (Kleinste-Quadrate über die Bodenproben)
-  let roll = 0;
-  if (sicher && p.horizontAuto) {
+  const vorgabe = Number.isFinite(p.neigungVorgabe) && Math.abs(p.neigungVorgabe) < THREE.MathUtils.degToRad(45);
+  let roll = vorgabe ? (p.rollVorgabe ?? 0) : 0;
+  if (!vorgabe && sicher && p.horizontAuto) {
     let A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], y = [0, 0, 0];
     for (const q of proben) { const r = [q[3], q[4], 1]; for (let i = 0; i < 3; i++) { y[i] += r[i] * q[2]; for (let j = 0; j < 3; j++) A[i][j] += r[i] * r[j]; } }
     const det = (M) => M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0]) + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]);
@@ -80,7 +83,8 @@ export function kalibrieren(t, seitenverh, p) {
   const cr = Math.cos(roll), sr = Math.sin(roll);
   const bAuf = (q) => -q[4] * sr + q[3] * cr;                                         // Bildhöhe nach Ausgleich der Kippung
   let neigung;
-  if (p.horizontAuto && sicher) {
+  if (vorgabe) neigung = p.neigungVorgabe;
+  else if (p.horizontAuto && sicher) {
     let sb = 0, sd = 0, sbb = 0, sbd = 0;
     for (const q of proben) { const b = bAuf(q), d = q[2]; sb += b; sd += d; sbb += b * b; sbd += b * d; }
     const n = proben.length, alpha = (n * sbd - sb * sd) / (n * sbb - sb * sb), beta = (sd - alpha * sb) / n;
@@ -89,7 +93,7 @@ export function kalibrieren(t, seitenverh, p) {
     // Handyfotos aus Augenhöhe sind selten stärker als 30° nach unten oder 8° nach oben geneigt
     if (!(neigung > THREE.MathUtils.degToRad(-30) && neigung < THREE.MathUtils.degToRad(8))) sicher = false;
   }
-  if (!(p.horizontAuto && sicher)) {
+  if (!vorgabe && !(p.horizontAuto && sicher)) {
     // ohne sicheren Boden: Horizont aus dem Regler (Standard: knapp über der Bildmitte, typisch beim Fotografieren)
     neigung = -Math.atan((1 - 2 * (p.horizontAuto ? 0.45 : p.horizont)) * tanY);
   }
@@ -103,7 +107,7 @@ export function kalibrieren(t, seitenverh, p) {
     const x = d - dUnendlich; zaehler += x * inv; nenner += x * x;
   }
   const s = nenner > 0 ? (zaehler / nenner) / p.tiefe : 0.01;
-  return { neigung, roll, tanX, tanY, dUnendlich, s, horizont, sicher, bodenAnteil: proben.length / alle.length };
+  return { neigung, roll, tanX, tanY, dUnendlich, s, horizont, sicher: sicher || vorgabe, ausModell: vorgabe, bodenAnteil: proben.length / alle.length };
 }
 
 /** Planare Tiefe (m) an Bildkoordinaten u, v. */

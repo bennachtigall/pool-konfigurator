@@ -173,3 +173,14 @@ details.unterbereich > .inhalt { padding: 0 12px 12px; }
 @keyframes verschieben-puls { 50% { transform: scale(1.08); border-color: #ffd400; } }
 #verschieben.nur-bild[aria-pressed="true"] { background: #ff9a3c; border-color: #ff9a3c; }
 #ansicht.verschieben { cursor: move; }
+
+/* Startbildschirm: Schnell oder Genau */
+#modus-wahl { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(15, 30, 45, .55); }
+#modus-wahl[hidden] { display: none; }
+.modus-karte { width: min(520px, 92vw); padding: 24px; background: #fff; border-radius: 12px; box-shadow: 0 10px 40px rgba(0, 0, 0, .3); }
+.modus-karte h2 { margin: 0 0 14px; font-size: 18px; text-transform: none; letter-spacing: 0; }
+.modus-knopf { display: block; width: 100%; margin: 0 0 10px; padding: 14px 16px; text-align: left; font-size: 15px; color: #fff; background: var(--blau); border: 0; border-radius: 8px; cursor: pointer; }
+.modus-knopf:hover, .modus-knopf:focus-visible { background: var(--blau-dunkel); }
+.modus-knopf b { display: block; font-size: 17px; margin-bottom: 4px; }
+.modus-knopf span { font-size: 13px; opacity: .92; }
+.modus-karte p { margin: 6px 0 0; font-size: 13px; color: #555; }

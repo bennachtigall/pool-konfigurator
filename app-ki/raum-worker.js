@@ -14,7 +14,7 @@ const N = 504;
 let sitzung = null;
 
 self.onmessage = async (e) => {
-  const { id, bilder } = e.data;
+  const { id, bilder, alle } = e.data;                   // alle = true: Tiefe aller 4 Ansichten (Standortprüfung)
   try {
     if (!sitzung) {
       self.postMessage({ id, art: 'status', text: 'Raum-Modell wird geladen (einmalig, ca. 207 MB vom eigenen Rechner) …' });
@@ -23,9 +23,10 @@ self.onmessage = async (e) => {
     self.postMessage({ id, art: 'status', text: 'rechnet', kerne: ort.env.wasm.numThreads });
     const aus = await sitzung.run({ images: new ort.Tensor('float32', bilder, [1, 4, 3, N, N]) });
     const extr = Float32Array.from(aus.extrinsics.data), intr = Float32Array.from(aus.intrinsics.data);
-    const tiefe0 = Float32Array.from(aus.depth.data.subarray(0, N * N));      // Tiefe der ersten Ansicht (Hauptfoto)
-    const konf0 = Float32Array.from(aus.depth_conf.data.subarray(0, N * N));
-    self.postMessage({ id, art: 'fertig', extr, intr, tiefe0, konf0 }, [extr.buffer, intr.buffer, tiefe0.buffer, konf0.buffer]);
+    const n = (alle ? 4 : 1) * N * N;                                         // sonst nur die erste Ansicht (Hauptfoto)
+    const tiefe = Float32Array.from(aus.depth.data.subarray(0, n)), konf = Float32Array.from(aus.depth_conf.data.subarray(0, n));
+    self.postMessage({ id, art: 'fertig', extr, intr, tiefe, konf, tiefe0: tiefe.subarray(0, N * N), konf0: konf.subarray(0, N * N) },
+      [extr.buffer, intr.buffer, tiefe.buffer, konf.buffer]);
   } catch (err) {
     self.postMessage({ id, art: 'fehler', text: String(err?.message || err) });
   }
